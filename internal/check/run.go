@@ -287,16 +287,39 @@ func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, er
 		}
 		s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), "a") }, s.patience)
 		s.send("/")
-		sn, _, _ := s.await(func(sn snapshot) bool { return sn.y == s.y0 && sn.x == s.x0+1+o.caret.off }, s.patience)
-		if strings.HasPrefix(sn.from(s.x0, s.y0), "/") {
-			ime(&menu, o.snap, sn, s.x0+1, s.y0, "typed /")
+		y := -1
+		sn, _, _ := s.await(func(sn snapshot) bool {
+			y = s.slash(sn, o.snap)
+			return y >= 0 && sn.y == y && sn.x == s.x0+1+o.caret.off
+		}, s.patience)
+		if y >= 0 {
+			ime(&menu, o.snap, sn, s.x0+1, y, "typed /")
 		} else {
-			menu.Status, menu.Remark = Skip, "Typing / did not put it in the input."
+			menu.Status, menu.Remark = Skip, "Typing / did not put it in the input, or it could not be found."
 		}
 	} else {
 		menu.Status, menu.Remark = Skip, "The terminal cursor is already in the wrong place without a menu."
 	}
 	return in, []Result{idle, menu}, nil
+}
+
+// slash finds the row of the input after / was typed: a menu may have moved it.
+// It is the only row that starts like the input and goes on with /. -1 means no
+// such row, or several.
+func (s *session) slash(sn, before snapshot) int {
+	found := -1
+	for y, row := range sn.cells {
+		if row[s.x0].S == "/" && rowText(row[:s.x0]) == rowText(before.cells[s.y0][:s.x0]) {
+			if y == s.y0 {
+				return y
+			}
+			if found >= 0 {
+				return -1
+			}
+			found = y
+		}
+	}
+	return found
 }
 
 func controlText(c Case) []string {
