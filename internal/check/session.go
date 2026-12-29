@@ -29,11 +29,11 @@ type App struct {
 	Start   time.Duration // how long the program may take to start
 }
 
-// How long a screen may stay wrong before it counts as wrong, and how long it
-// must have been quiet before it is read.
 const (
-	patience = 1200 * time.Millisecond
-	quiet    = 30 * time.Millisecond
+	quiet    = 30 * time.Millisecond   // no output for this long before the screen is read
+	patience = 1200 * time.Millisecond // a screen may stay wrong for this long before it is a problem
+	confirm  = 3 * patience            // the same, when a problem is looked at again
+	tooSlow  = confirm / 8             // a program that needs longer for a plain letter is not judged
 )
 
 type snapshot struct {
@@ -54,11 +54,13 @@ type session struct {
 	exit string
 	keys chan string // written by a goroutine: a program that stops reading must not stop us
 
-	x0, y0 int // where typed text appears
+	x0, y0   int // where typed text appears
+	patience time.Duration
+	slowest  time.Duration // longest wait for a screen that then was right
 }
 
 func start(app App, m term.Model) (*session, error) {
-	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), done: make(chan struct{}), keys: make(chan string, 4096)}
+	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, done: make(chan struct{}), keys: make(chan string, 4096)}
 	s.term.KeepCut = m == term.CodePoint
 	s.cmd = exec.Command(app.Command[0], app.Command[1:]...)
 	s.cmd.Dir = app.Dir
@@ -178,6 +180,7 @@ func (s *session) send(chunks ...string) {
 func (s *session) await(ok func(snapshot) bool, limit time.Duration) (sn snapshot, good bool, late time.Duration) {
 	begin := time.Now()
 	var wrongSince time.Time
+	first, _ := s.snap()
 	time.Sleep(8 * time.Millisecond)
 	for {
 		sn, idle := s.snap()
@@ -187,15 +190,27 @@ func (s *session) await(ok func(snapshot) bool, limit time.Duration) (sn snapsho
 			if !wrongSince.IsZero() {
 				late = time.Since(wrongSince)
 			}
+			s.slowest = max(s.slowest, time.Since(begin)-idle)
 			return sn, true, late
 		}
-		if !good && idle > 250*time.Millisecond && wrongSince.IsZero() && time.Since(begin) > 250*time.Millisecond {
+		if !good && idle > 250*time.Millisecond && wrongSince.IsZero() && time.Since(begin) > 250*time.Millisecond && !sn.same(first) {
 			wrongSince = time.Now().Add(-idle)
 		}
 		if time.Since(begin) > limit || dead {
 			return sn, good, 0
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// settle waits until the screen has not changed for a while.
+func (s *session) settle(still, limit time.Duration) {
+	begin := time.Now()
+	last, _ := s.snap()
+	for since := begin; time.Since(since) < still && time.Since(begin) < limit; time.Sleep(10 * time.Millisecond) {
+		if sn, _ := s.snap(); !sn.same(last) {
+			last, since = sn, time.Now()
+		}
 	}
 }
 
@@ -294,24 +309,34 @@ func open(app App, m term.Model) (*session, error) {
 	if app.Before != "" {
 		for _, k := range splitKeys(app.Before) {
 			s.send(k)
-			s.await(func(snapshot) bool { return true }, patience)
-			time.Sleep(150 * time.Millisecond)
+			s.settle(300*time.Millisecond, 5*time.Second)
 		}
 	}
-	before, _ := s.snap()
-	s.send(probe)
-	var ok bool
-	sn, good, _ := s.await(func(sn snapshot) bool { s.x0, s.y0, ok = find(sn, before); return ok }, 4*time.Second)
-	if !good {
-		return fail(sn, "typed %q but it did not appear on the screen", probe)
-	}
-	for range probe {
-		s.send("\x7f")
-		time.Sleep(20 * time.Millisecond)
-	}
-	sn, good, _ = s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), probe[:1]) }, 3*time.Second)
-	if !good {
-		return fail(sn, "typed %q but Backspace did not remove it", probe)
+	slow := time.Since(begin) > 1500*time.Millisecond
+	for i := 0; i < 5; i++ {
+		x, y := s.x0, s.y0
+		before, _ := s.snap()
+		s.send(probe)
+		var ok bool
+		at := func(sn snapshot) bool { s.x0, s.y0, ok = find(sn, before); return ok }
+		sn, good, _ := s.await(at, 4*time.Second)
+		if !good {
+			return fail(sn, "typed %q but it did not appear on the screen", probe)
+		}
+		s.settle(100*time.Millisecond, patience) // the first letters may move the input
+		sn, _, _ = s.await(at, patience)
+		for range probe {
+			s.send(back)
+			time.Sleep(20 * time.Millisecond)
+		}
+		sn, good, _ = s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), probe[:1]) }, 3*time.Second)
+		if !good {
+			return fail(sn, "typed %q but Backspace did not remove it", probe)
+		}
+		// Programs that start slowly often still draw things above the input.
+		if !slow || i > 0 && x == s.x0 && y == s.y0 {
+			break
+		}
 	}
 	return s, nil
 }

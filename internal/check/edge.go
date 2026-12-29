@@ -2,6 +2,7 @@ package check
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -21,35 +22,51 @@ type edgeOutcome struct {
 	why    string
 }
 
-// beforeCaret returns the character just left of the caret. At the start of a
-// row it is the last one of the row above, where a wide character that did not
-// fit leaves one empty column.
-// So does a row that starts with a continuation prompt no wider than indent.
-func beforeCaret(sn snapshot, x, y, indent int) string {
+// beforeCaret returns the character just left of the caret.
+func beforeCaret(sn snapshot, x, y int) string {
 	row := sn.cells[y]
 	x = min(x, len(row))
-	if x <= 0 || x <= indent && y > 0 && full(sn.cells[y-1]) && sn.from(x, y) == "" {
-		if y == 0 {
-			return ""
-		}
-		y--
-		row = sn.cells[y]
-		x = len(row)
-		if row[x-1].S == " " {
-			x--
-		}
+	if x <= 0 {
+		return ""
 	}
 	for x--; x > 0 && row[x].W == 0; x-- {
 	}
 	return row[x].S
 }
 
-// full reports whether a row has text up to its last column.
-func full(row []term.Cell) bool { return strings.TrimSpace(row[len(row)-1].S) != "" || row[len(row)-1].W == 0 }
+// frame reports whether a cell is empty or part of a box around the input.
+func frame(c term.Cell) bool {
+	r, _ := utf8.DecodeRuneInString(c.S)
+	return strings.TrimSpace(c.S) == "" || r == '|' || r >= 0x2500 && r < 0x25a0
+}
 
-// follows reports whether the last typed character is just left of the caret.
+// endOfRowAbove returns the last character of the row above, if the caret waits
+// at the start of an empty row: that is where it belongs when a row is full.
+// Programs keep different margins, and some indent the rows that follow.
+func endOfRowAbove(sn snapshot, x, y, indent int) string {
+	if y == 0 || x > indent {
+		return ""
+	}
+	for _, c := range sn.cells[y][x:] {
+		if !frame(c) {
+			return ""
+		}
+	}
+	row := sn.cells[y-1]
+	for i := len(row) - 1; i >= 0; i-- {
+		if row[i].W > 0 && !frame(row[i]) {
+			return row[i].S
+		}
+	}
+	return ""
+}
+
+// follows reports whether the last typed character is just before the caret.
 func follows(sn snapshot, last string, c caret, indent int) bool {
-	is := func(x, y int) bool { return norm.NFC.String(beforeCaret(sn, x, y, indent)) == norm.NFC.String(last) }
+	last = norm.NFC.String(last)
+	is := func(x, y int) bool {
+		return norm.NFC.String(beforeCaret(sn, x, y)) == last || norm.NFC.String(endOfRowAbove(sn, x, y, indent)) == last
+	}
 	if c.real && (is(sn.x-c.off, sn.y) || is(sn.x, sn.y)) {
 		return true
 	}
@@ -61,7 +78,7 @@ func follows(sn snapshot, last string, c caret, indent int) bool {
 			for x > 0 && row[x].W == 0 {
 				x--
 			}
-			return norm.NFC.String(row[x].S) == norm.NFC.String(last)
+			return norm.NFC.String(row[x].S) == last
 		}
 		return false
 	}
@@ -96,7 +113,7 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		s.send(u)
 		all := term.Clusters(u)
 		last := all[len(all)-1]
-		sn, ok, _ := s.await(func(sn snapshot) bool { return follows(sn, last, c, s.x0) }, patience)
+		sn, ok, _ := s.await(func(sn snapshot) bool { return follows(sn, last, c, s.x0) }, s.patience)
 		if s.dead() {
 			return edgeOutcome{what: "died", before: prev, after: sn, n: n + 1, why: s.exit, do: "typed " + units[0] + "… past the right edge"}
 		}
@@ -114,7 +131,7 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		}
 		all := term.Clusters(units[i%len(units)])
 		at := func(sn snapshot) bool { return follows(sn, all[len(all)-1], c, s.x0) }
-		sn, ok, _ := s.await(func(sn snapshot) bool { return sn.same(shots[i]) || weak && at(sn) }, patience)
+		sn, ok, _ := s.await(func(sn snapshot) bool { return sn.same(shots[i]) || weak && at(sn) }, s.patience)
 		if !ok && control == nil && at(sn) {
 			weak, ok = true, true
 		}

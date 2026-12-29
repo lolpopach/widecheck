@@ -250,7 +250,7 @@ func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 		sn, _, late := s.await(func(sn snapshot) bool {
 			t, same, c, _ := eval(sn)
 			return t && same && c
-		}, patience)
+		}, s.patience)
 		o.snap, o.late = sn, int(late.Milliseconds())
 		o.textOK, o.sameOK, o.caretOK, o.caret = eval(sn)
 		o.gotX, o.gotY = sn.x, sn.y

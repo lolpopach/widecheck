@@ -49,7 +49,7 @@ What to test:
 
 The run:
   --size 80x24      columns and rows
-  --jobs N          programs to run at the same time
+  --jobs N          programs to run at the same time (default: half the processors, at most 4)
   --json            print a report for programs (see docs/json.md)
   --verbose         also explain notes and untested cases
   --save-raw DIR    keep the bytes the program wrote, one file for each run
@@ -70,7 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		dir     = fl.String("cases", "", "")
 		list    = fl.Bool("list", false, "")
 		size    = fl.String("size", "80x24", "")
-		jobs    = fl.Int("jobs", min(8, runtime.NumCPU()), "")
+		jobs    = fl.Int("jobs", min(4, max(1, runtime.NumCPU()/2)), "")
 		asJSON  = fl.Bool("json", false, "")
 		verbose = fl.Bool("verbose", false, "")
 		raw     = fl.String("save-raw", "", "")

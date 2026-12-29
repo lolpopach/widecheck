@@ -59,7 +59,7 @@ func main() {
 	only := flag.String("only", "", "names, separated by commas")
 	keep := flag.Bool("keep", false, "do not delete the programs afterwards")
 	installOnly := flag.Bool("install", false, "install, keep and stop")
-	parallel := flag.Int("parallel", 2, "programs handled at the same time")
+	parallel := flag.Int("parallel", 1, "programs handled at the same time")
 	flag.Parse()
 	if flag.NArg() != 1 || (flag.Arg(0) != "apps" && flag.Arg(0) != "history") {
 		log.Fatal("usage: go run ./cmd/survey [-only NAME,NAME] [-keep] [-install] apps|history")
@@ -289,7 +289,7 @@ func (j *job) test() {
 	raw := filepath.Join(work, "raw", j.e.id+"-"+j.version)
 	os.RemoveAll(raw)
 	os.Remove(j.result())
-	c := exec.Command(filepath.Join(work, "widecheck"), append([]string{"--json", "--jobs", "4", "--start", "40", "--save-raw", raw}, j.args()...)...)
+	c := exec.Command(filepath.Join(work, "widecheck"), append([]string{"--json", "--jobs", "2", "--start", "40", "--save-raw", raw}, j.args()...)...)
 	c.Dir, c.Env = filepath.Join(j.dir, "home", "run"), j.env(false)
 	var out, errs bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errs

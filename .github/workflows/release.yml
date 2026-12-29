@@ -1,0 +1,23 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: |
+          for os in darwin linux; do for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o widecheck .
+            tar czf "widecheck_${os}_${arch}.tar.gz" widecheck LICENSE README.md
+          done; done
+          sha256sum widecheck_*.tar.gz > checksums.txt
+      - run: gh release create "$GITHUB_REF_NAME" widecheck_*.tar.gz checksums.txt --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

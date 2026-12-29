@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,10 @@ func fake(mode string) {
 	case "quits":
 		fmt.Println("bye")
 		os.Exit(3)
+	case "burn":
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); {
+		}
+		return
 	case "cooked":
 		fmt.Print("name? ")
 		io.Copy(io.Discard, os.Stdin)
@@ -67,8 +72,48 @@ func fake(mode string) {
 		}
 		return term.Cluster.Width(s)
 	}
-	var left, right []string // characters before and after the cursor
+	var left, right []string                // characters before and after the cursor
+	wrap := func(prompt string, room int) { // rows of the given width, the later ones indented
+		fmt.Print("\x1b[H\x1b[J" + prompt)
+		x, y, cx, cy := 0, 0, 0, 0
+		for i, c := range append(slices.Clone(left), right...) {
+			if x+width(c) > room {
+				x, y = 0, y+1
+				fmt.Print("\r\n" + strings.Repeat(" ", len(prompt)))
+			}
+			fmt.Print(c)
+			x += width(c)
+			if i == len(left)-1 {
+				cx, cy = x, y
+			}
+		}
+		if cx == room {
+			cx, cy = 0, cy+1
+		}
+		if mode == "suggests" && len(left) == 1 && len(right) == 0 {
+			fmt.Print("\x1b[2mliases\x1b[0m")
+		}
+		fmt.Printf("\x1b[%d;%dH", cy+1, len(prompt)+cx+1)
+	}
+	keys := 0
 	draw := func() {
+		switch mode {
+		case "slow": // late by a different time for each key, and now and then by a lot
+			keys++
+			time.Sleep(time.Duration(keys*keys*37%400) * time.Millisecond)
+			if (keys+os.Getpid())%5 == 0 {
+				time.Sleep(1500 * time.Millisecond)
+			}
+		case "wraps":
+			wrap("> ", 77)
+			return
+		case "suggests":
+			wrap("$ ", 78)
+			return
+		case "narrow":
+			wrap(strings.Repeat("~/longpath", 7)+"> ", 7)
+			return
+		}
 		room := 70
 		from := len(left)
 		for w := 0; from > 0; from-- {
@@ -176,6 +221,43 @@ func TestCorrectProgramPasses(t *testing.T) {
 	code, rep, _ := widecheck(t, "good")
 	if code != 0 || rep.Summary[check.Fail] != 0 || rep.Summary[check.Pass] < 25 {
 		t.Fatalf("exit %d, %v, failing %v", code, rep.Summary, failing(rep))
+	}
+}
+
+// Each of these once made widecheck blame a correct program.
+func TestNoFalseAlarms(t *testing.T) {
+	for _, mode := range []string{"wraps", "suggests"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			code, rep, raw := widecheck(t, mode, "--case=ko-type,zh-left,ko-edge,ko-edge-odd,ja-edge,zh-edge-odd")
+			if code != 0 || rep.Summary[check.Pass] != 8 {
+				t.Errorf("exit %d, %v\n%s", code, rep.Summary, raw)
+			}
+		})
+	}
+	t.Run("narrow", func(t *testing.T) {
+		t.Parallel()
+		code, rep, raw := widecheck(t, "narrow", "--case=ko-type,zh-left")
+		if len(failing(rep)) > 0 || code != 2 {
+			t.Errorf("exit %d\n%s", code, raw)
+		}
+	})
+}
+
+// A slow program on a busy machine may be untestable, but never wrong. This runs
+// alone: tests that are not parallel come first.
+func TestSlowProgramIsNotBlamed(t *testing.T) {
+	for range max(1, runtime.NumCPU()-2) {
+		c := exec.Command(os.Args[0], "fake", "burn")
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { c.Process.Kill(); c.Wait() }()
+	}
+	code, rep, raw := widecheck(t, "slow", "--case=ko-type,ko-split")
+	t.Log(rep.Summary)
+	if code == 1 || len(failing(rep)) > 0 {
+		t.Errorf("exit %d\n%s", code, raw)
 	}
 }
 

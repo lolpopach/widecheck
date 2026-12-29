@@ -1,6 +1,6 @@
 // host for pi-tui: node pi.mjs input|editor   (the package is resolved from cwd)
 import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url'; import fs from 'node:fs'; import path from 'node:path';
-const base = ['@mariozechner/pi-tui', '@earendil-works/pi-tui'].map(n => path.resolve('node_modules', n)).find(fs.existsSync);
+const base = ['@mariozechner/pi-tui', '@earendil-works/pi-tui'].map(n => path.join(import.meta.dirname, 'node_modules', n)).find(fs.existsSync);
 const main = JSON.parse(fs.readFileSync(base + '/package.json')).main;
 const p = await import(pathToFileURL(path.join(base, main)));
 const tui = new p.TUI(new p.ProcessTerminal()); const id = s => s;

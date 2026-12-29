@@ -127,6 +127,8 @@ type controlRun struct {
 	edge edgeOutcome
 	skip string
 	err  error
+
+	slowest time.Duration
 }
 
 // Runner tests one program.
@@ -174,24 +176,27 @@ func (r *Runner) finish(s *session, name string) {
 func (r *Runner) Start() (Input, []Result, error) {
 	r.controls = map[string]*controlRun{}
 	begin := time.Now()
-	in, res, err := r.baseline(term.CodePoint)
+	in, res, err := r.baseline(term.CodePoint, patience)
 	if err != nil {
 		return in, nil, err
 	}
 	if time.Since(begin) > 3*time.Second { // heavy to start: many copies at once would slow each other down
-		r.Jobs = min(r.Jobs, 3)
+		r.Jobs = min(r.Jobs, 2)
 	}
 	if err := r.measure(); err != nil {
 		return in, nil, err
 	}
-	if slices.ContainsFunc(res, func(x Result) bool { return x.Status == Fail }) {
-		_, again, err := r.baseline(term.Cluster)
+	for _, m := range []term.Model{term.Cluster, term.CodePoint} { // look twice again before blaming anyone
+		if !slices.ContainsFunc(res, func(x Result) bool { return x.Status == Fail }) {
+			break
+		}
+		_, again, err := r.baseline(m, confirm)
 		if err != nil {
 			return in, nil, err
 		}
 		for i := range res {
-			if res[i].Status == Fail && again[i].Status != Fail {
-				res[i].Status, res[i].Remark = Note, "This did not happen again in a second run."
+			if res[i].Status == Fail && (again[i].Status != Fail || again[i].Got != res[i].Got) {
+				res[i].Status, res[i].Remark = Note, notAgain
 			}
 		}
 	}
@@ -207,15 +212,15 @@ func (r *Runner) measure() error {
 	}
 	defer r.finish(s, "room")
 	text := ""
-	for r.room = 0; r.room < 32; r.room++ {
-		text += string(rune('a' + r.room%23))
-		s.send(text[r.room:])
+	r.room = 0
+	for n := 1; n <= 32 && n-r.room <= 4; n++ { // a suggestion may hide the first few letters
+		text += string(rune('a' + n%23))
+		s.send(text[n-1:])
 		wx, wy := s.place(text)
-		_, ok, _ := s.await(func(sn snapshot) bool {
+		if _, ok, _ := s.await(func(sn snapshot) bool {
 			return sn.shows(text, s.x0, s.y0) && caretAt(sn, wx, wy).matches(r.caret)
-		}, patience)
-		if !ok {
-			break
+		}, patience); ok {
+			r.room = n
 		}
 	}
 	return nil
@@ -224,15 +229,16 @@ func (r *Runner) measure() error {
 const imeWhy = "Terminals open the input method window and draw the unfinished syllable at the terminal cursor. A program that draws its own cursor must still move the real one there, even if it is hidden."
 const imeBug = "https://github.com/anthropics/claude-code/issues/19207"
 
-func (r *Runner) baseline(m term.Model) (Input, []Result, error) {
+func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, error) {
 	s, err := r.open(m)
 	if err != nil {
 		return Input{}, nil, err
 	}
+	s.patience = wait
 	defer r.finish(s, "ime")
 	u := ascii(strings.Split("1234", ""))
 	first, _ := s.snap()
-	out := s.run(kindOf("type").steps(u), nil, caret{real: true})
+	out := s.run(kindOf("type").steps(u), nil, caret{})
 	o := out[len(out)-1]
 	if o.died != "" {
 		return Input{}, nil, errUntestable{"the program ended while plain ASCII was typed (" + o.died + ")", o.snap.text()}
@@ -240,6 +246,9 @@ func (r *Runner) baseline(m term.Model) (Input, []Result, error) {
 	if !o.textOK {
 		return Input{}, nil, errUntestable{"plain ASCII letters did not stay where they were typed", o.snap.text()}
 	}
+	wx, wy := s.place(join(u))
+	o.snap, _, _ = s.await(func(sn snapshot) bool { return caretAt(sn, wx, wy).real }, s.patience)
+	o.caret = caretAt(o.snap, wx, wy)
 	r.caret = o.caret
 	in := Input{s.y0 + 1, s.x0 + 1, "none"}
 	switch {
@@ -271,15 +280,14 @@ func (r *Runner) baseline(m term.Model) (Input, []Result, error) {
 		res.WantCol, res.GotCol = &a, &b
 		res.Before, res.After = pictureOf(before, wy, wy, -1, -1), pictureIME(sn, wx, wy)
 	}
-	wx, wy := s.place(join(u))
 	ime(&idle, first, o.snap, wx, wy, "typed "+join(u))
 	if idle.Status != Fail {
 		for range u {
 			s.send(back)
 		}
-		s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), "a") }, patience)
+		s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), "a") }, s.patience)
 		s.send("/")
-		sn, _, _ := s.await(func(sn snapshot) bool { return sn.y == s.y0 && sn.x == s.x0+1+o.caret.off }, patience)
+		sn, _, _ := s.await(func(sn snapshot) bool { return sn.y == s.y0 && sn.x == s.x0+1+o.caret.off }, s.patience)
 		if strings.HasPrefix(sn.from(s.x0, s.y0), "/") {
 			ime(&menu, o.snap, sn, s.x0+1, s.y0, "typed /")
 		} else {
@@ -291,13 +299,17 @@ func (r *Runner) baseline(m term.Model) (Input, []Result, error) {
 	return in, []Result{idle, menu}, nil
 }
 
+func controlText(c Case) []string {
+	if c.Check == "edge" {
+		return strings.Split("ab cd ef gh jk lm no", " ")
+	}
+	return ascii(term.Clusters(c.Text))
+}
+
 // control runs the ASCII version of a case, once for each shape of text.
 func (r *Runner) control(c Case, m term.Model) *controlRun {
-	u := ascii(term.Clusters(c.Text))
-	if c.Check == "edge" {
-		u = strings.Split("ab cd ef gh jk lm no", " ")
-	}
-	key := fmt.Sprint(c.Check, "|", join(u), "|", m)
+	u := controlText(c)
+	key := fmt.Sprint(c.Check, "|", c.Lead, "|", join(u), "|", m)
 	r.mu.Lock()
 	k := r.controls[key]
 	if k == nil {
@@ -305,25 +317,47 @@ func (r *Runner) control(c Case, m term.Model) *controlRun {
 		r.controls[key] = k
 	}
 	r.mu.Unlock()
-	k.once.Do(func() {
-		var s *session
-		if s, k.err = r.open(m); k.err != nil {
+	k.once.Do(func() { k.run(r, c, m, u) })
+	return k
+}
+
+func (k *controlRun) run(r *Runner, c Case, m term.Model, u []string) {
+	var s *session
+	if s, k.err = r.open(m); k.err != nil {
+		return
+	}
+	defer r.finish(s, "ascii-"+c.Check)
+	s.slowest = 0
+	kd := kindOf(c.Check)
+	if kd.needs != nil {
+		if k.skip = kd.needs(s); k.skip != "" {
 			return
 		}
-		defer r.finish(s, "ascii-"+c.Check)
-		kd := kindOf(c.Check)
-		if kd.needs != nil {
-			if k.skip = kd.needs(s); k.skip != "" {
-				return
-			}
-		}
-		if c.Check == "edge" {
-			k.edge = s.edge(u, "", r.caret, nil)
-		} else {
-			k.out = s.run(kd.steps(u), nil, r.caret)
-		}
-	})
-	return k
+	}
+	if c.Check == "edge" {
+		k.edge = s.edge(u, c.Lead, r.caret, nil)
+	} else {
+		k.out = s.run(kd.steps(u), nil, r.caret)
+	}
+	k.slowest = s.slowest
+}
+
+// slow runs the control again, now, and reports how long the program needed
+// for plain letters if that is too long to blame it for anything.
+func (r *Runner) slow(c Case) (string, bool) {
+	old, now := r.control(c, term.CodePoint), &controlRun{}
+	now.run(r, c, term.CodePoint, controlText(c))
+	switch {
+	case now.err != nil:
+		return "The program did not start again: " + now.err.Error() + ".", true
+	case now.slowest > tooSlow || old.slowest > tooSlow:
+		return fmt.Sprintf("The program needed %d ms for a plain letter, too long to judge it. Try --jobs 1 or a machine with less to do.", max(now.slowest, old.slowest).Milliseconds()), true
+	case now.edge.ok != old.edge.ok || !slices.EqualFunc(now.out, old.out, func(a, b outcome) bool {
+		return a.textOK == b.textOK && a.sameOK == b.sameOK && a.caret.none() == b.caret.none() && a.died == b.died
+	}):
+		return "ASCII text did not give the same result twice.", true
+	}
+	return "", false
 }
 
 // Run tests the cases, several at a time, and emits results in order.
@@ -347,10 +381,13 @@ func (r *Runner) Run(cases []Case, emit func(Result)) {
 	}
 }
 
+// judge reports a failure only if the same step fails in the same way in three
+// fresh processes and in both terminal models, while plain ASCII, typed in
+// between, is quick and right.
 func (r *Runner) judge(c Case) Result {
-	res := r.once(c, term.CodePoint)
+	res := r.once(c, term.CodePoint, patience)
 	if res.Status == Pass && c.Disputed {
-		if b := r.once(c, term.Cluster); b.Status == Fail {
+		if b := r.once(c, term.Cluster, confirm); b.Status == Fail {
 			b.Status, b.Remark, b.Cause = Note, disagree, ""
 			return b
 		}
@@ -358,21 +395,26 @@ func (r *Runner) judge(c Case) Result {
 	if res.Status != Fail {
 		return res
 	}
-	if again := r.once(c, term.CodePoint); again.Status != Fail || again.step != res.step || again.Problem != res.Problem {
-		res.Status, res.Remark = Note, "This did not happen again in a second run."
+	again := r.once(c, term.CodePoint, confirm)
+	if why, slow := r.slow(c); slow {
+		return Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Skip, Remark: why, Why: c.Why, Bug: c.Bug}
+	}
+	if again.Status != Fail || again.step != res.step || again.Problem != res.Problem || again.Got != res.Got {
+		res.Status, res.Remark, res.Cause = Note, notAgain, ""
 		return res
 	}
-	if b := r.once(c, term.Cluster); c.Disputed || b.Status != Fail {
+	if b := r.once(c, term.Cluster, confirm); c.Disputed || b.Status != Fail {
 		res.Status, res.Remark, res.Cause = Note, disagree, ""
 	}
 	return res
 }
 
+const notAgain = "This did not happen again in a second run."
 const asciiToo = "ASCII text does not pass this check either."
 const disagree = "Terminals disagree here, so this is not counted as a failure."
 
 // once runs a case in one fresh process.
-func (r *Runner) once(c Case, m term.Model) Result {
+func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 	res := Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Pass, Why: c.Why, Bug: c.Bug}
 	skip := func(why string) Result {
 		res.Status, res.Remark = Skip, why
@@ -398,6 +440,7 @@ func (r *Runner) once(c Case, m term.Model) Result {
 		return skip("The program did not start again: " + err.Error() + ".")
 	}
 	defer r.finish(s, c.ID)
+	s.patience = wait
 	if c.Check == "edge" {
 		edgeResult(&res, s, s.edge(u, c.Lead, r.caret, &k.edge))
 		return res
@@ -494,6 +537,8 @@ func cause(s *session, steps []step, out []outcome, i int, problem string, ctl o
 	case "text":
 		shown := o.snap.from(s.x0, s.y0)
 		switch {
+		case strings.ContainsRune(shown, utf8.RuneError) && len(st.send) == 1 && utf8.RuneCountInString(st.text) != len(utf16.Encode([]rune(st.text))):
+			return "This character is two UTF-16 units, and the program cut between them."
 		case strings.ContainsRune(shown, utf8.RuneError):
 			return "Each read is decoded on its own, so a character whose bytes arrive in two reads is lost."
 		case i > 0 && out[i-1].gotX-s.x0 != s.term.Model.Width(steps[i-1].before) && !out[i-1].caretOK:
@@ -526,7 +571,7 @@ func edgeResult(res *Result, s *session, e edgeOutcome) {
 		return
 	}
 	res.Status, res.Did, res.step = Fail, e.do, e.n
-	from, to := max(0, s.y0-1), min(len(e.after.cells)-1, max(s.y0, e.after.y, e.before.y)+1)
+	from, to := max(0, min(s.y0, e.after.y, e.before.y)-1), min(len(e.after.cells)-1, max(s.y0, e.after.y, e.before.y)+1)
 	switch e.what {
 	case "died":
 		res.Problem, res.Expected, res.Got = "died", "the program keeps running", fmt.Sprintf("it ended after %d characters: %s", e.n, e.why)

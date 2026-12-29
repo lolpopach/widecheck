@@ -1,0 +1,30 @@
+name: widecheck
+description: Test whether a terminal program handles Korean, Japanese and Chinese input
+inputs:
+  command:
+    description: The program to test, as you would type it in a shell
+    required: true
+  options:
+    description: "Options for widecheck, for example: --before i --lang ko,ja"
+    default: ""
+  working-directory:
+    description: Where to run the program
+    default: .
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -o "$RUNNER_TEMP/widecheck" .
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        COMMAND: ${{ inputs.command }}
+        OPTIONS: ${{ inputs.options }}
+      run: |
+        declare -a options="($OPTIONS)"
+        "$RUNNER_TEMP/widecheck" "${options[@]}" -- sh -c "exec $COMMAND"
