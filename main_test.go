@@ -95,7 +95,7 @@ func fake(mode string) {
 		}
 		fmt.Printf("\x1b[%d;%dH", cy+1, len(prompt)+cx+1)
 	}
-	keys := 0
+	keys, stalled := 0, false
 	draw := func() {
 		switch mode {
 		case "slow": // late by a different time for each key, and now and then by a lot
@@ -103,6 +103,11 @@ func fake(mode string) {
 			time.Sleep(time.Duration(keys*keys*37%400) * time.Millisecond)
 			if (keys+os.Getpid())%5 == 0 {
 				time.Sleep(1500 * time.Millisecond)
+			}
+		case "stalls": // quick, except for the first wide character it sees
+			if all := strings.Join(left, ""); !stalled && len(all) != utf8.RuneCountInString(all) {
+				stalled = true
+				time.Sleep(2 * time.Second)
 			}
 		case "wraps":
 			wrap("> ", 77)
@@ -226,11 +231,11 @@ func TestCorrectProgramPasses(t *testing.T) {
 
 // Each of these once made widecheck blame a correct program.
 func TestNoFalseAlarms(t *testing.T) {
-	for _, mode := range []string{"wraps", "suggests"} {
+	for _, mode := range []string{"wraps", "suggests", "stalls"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			code, rep, raw := widecheck(t, mode, "--case=ko-type,zh-left,ko-edge,ko-edge-odd,ja-edge,zh-edge-odd")
-			if code != 0 || rep.Summary[check.Pass] != 8 {
+			if len(failing(rep)) > 0 || mode != "stalls" && rep.Summary[check.Pass] != 8 {
 				t.Errorf("exit %d, %v\n%s", code, rep.Summary, raw)
 			}
 		})
