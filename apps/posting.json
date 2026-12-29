@@ -1,0 +1,9 @@
+{
+  "name": "posting",
+  "version": "2.11.1",
+  "url": "https://github.com/darrenburns/posting",
+  "install": "uv venv -q -p 3.13 venv; uv pip install -q -p venv posting==$V",
+  "command": [
+    "$W/venv/bin/posting"
+  ]
+}

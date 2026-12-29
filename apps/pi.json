@@ -1,0 +1,14 @@
+{
+  "name": "pi",
+  "version": "1.12.0",
+  "url": "https://github.com/earendil-works/pi",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @earendil-works/pi-coding-agent@$V",
+  "command": [
+    "$W/node_modules/.bin/pi"
+  ],
+  "env": {
+    "ANTHROPIC_API_KEY": "not-a-key",
+    "PI_OFFLINE": "1",
+    "PI_SKIP_VERSION_CHECK": "1"
+  }
+}

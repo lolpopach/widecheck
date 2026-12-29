@@ -1,0 +1,14 @@
+{
+  "name": "lazygit",
+  "version": "0.69.0",
+  "url": "https://github.com/jesseduffield/lazygit",
+  "install": "curl -fsSL https://github.com/jesseduffield/lazygit/releases/download/v$V/lazygit_$V_darwin_arm64.tar.gz | tar xz; mkdir -p run; cd run; git init -q; echo a > a; git add a",
+  "command": [
+    "$W/lazygit"
+  ],
+  "before": "c",
+  "files": {
+    "home/.config/lazygit/config.yml": "disableStartupPopups: true\nupdate:\n  method: never\n",
+    "home/.gitconfig": "[user]\n\tname = Test\n\temail = test@example.com\n"
+  }
+}

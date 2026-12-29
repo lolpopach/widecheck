@@ -1,0 +1,16 @@
+{
+  "name": "tmux-prompt",
+  "version": "3.6b",
+  "url": "https://github.com/tmux/tmux",
+  "install": "command -v tmux",
+  "command": [
+    "tmux",
+    "-L",
+    "widecheck",
+    "-f",
+    "/dev/null",
+    "new-session",
+    "sleep 60"
+  ],
+  "before": "\u0002:"
+}

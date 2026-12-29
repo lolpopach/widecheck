@@ -1,0 +1,20 @@
+{
+  "name": "gemini-cli word movement",
+  "old": "0.19.4",
+  "new": "0.21.0",
+  "bug": "https://github.com/google-gemini/gemini-cli/pull/14475",
+  "what": "Option+Left jumped over a whole Chinese sentence.",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @google/gemini-cli@$V",
+  "command": [
+    "node",
+    "$W/node_modules/@google/gemini-cli/dist/index.js"
+  ],
+  "env": {
+    "GEMINI_API_KEY": "not-a-key",
+    "NO_BROWSER": "1"
+  },
+  "files": {
+    "home/.gemini/settings.json": "{\"security\": {\"auth\": {\"selectedType\": \"gemini-api-key\"}, \"folderTrust\": {\"enabled\": false}}, \"general\": {\"disableAutoUpdate\": true, \"enableAutoUpdate\": false}, \"privacy\": {\"usageStatisticsEnabled\": false}, \"telemetry\": {\"enabled\": false}}"
+  },
+  "ready": "Type your message"
+}

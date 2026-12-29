@@ -1,0 +1,11 @@
+{
+  "name": "chzyer/readline",
+  "old": "f6d7a1f6fbf3",
+  "new": "2972be24d48e",
+  "bug": "https://github.com/chzyer/readline/pull/145",
+  "what": "The number of rows was wrong with a wide character at the end of a line.",
+  "install": "cp $R/history/hosts/readline/main.go.txt main.go; go mod init host 2>/dev/null; go get github.com/chzyer/readline@$V; go mod tidy; go build -o app .",
+  "command": [
+    "$W/app"
+  ]
+}

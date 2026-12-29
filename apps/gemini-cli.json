@@ -1,0 +1,19 @@
+{
+  "name": "gemini-cli",
+  "version": "0.74.1",
+  "url": "https://github.com/google-gemini/gemini-cli",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @google/gemini-cli@$V",
+  "command": [
+    "sh",
+    "-c",
+    "exec node $W/node_modules/@google/gemini-cli/bundle/gemini.js"
+  ],
+  "env": {
+    "GEMINI_API_KEY": "not-a-key",
+    "NO_BROWSER": "1"
+  },
+  "files": {
+    "home/.gemini/settings.json": "{\"security\": {\"auth\": {\"selectedType\": \"gemini-api-key\"}, \"folderTrust\": {\"enabled\": false}}, \"general\": {\"disableAutoUpdate\": true, \"enableAutoUpdate\": false}, \"privacy\": {\"usageStatisticsEnabled\": false}, \"telemetry\": {\"enabled\": false}}"
+  },
+  "ready": "Type your message"
+}

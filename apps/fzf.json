@@ -1,0 +1,11 @@
+{
+  "name": "fzf",
+  "version": "0.77.0",
+  "url": "https://github.com/junegunn/fzf",
+  "install": "curl -fsSL https://github.com/junegunn/fzf/releases/download/v$V/fzf-$V-darwin_arm64.tar.gz | tar xz",
+  "command": [
+    "sh",
+    "-c",
+    "seq 5 | $W/fzf"
+  ]
+}

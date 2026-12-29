@@ -1,0 +1,10 @@
+{
+  "name": "node-repl",
+  "version": "22.18.0",
+  "url": "https://github.com/nodejs/node",
+  "install": "node --version | grep -qx v$V",
+  "command": [
+    "node",
+    "-i"
+  ]
+}

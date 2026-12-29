@@ -1,0 +1,10 @@
+{
+  "name": "ipython",
+  "version": "9.19.1",
+  "url": "https://github.com/ipython/ipython",
+  "install": "uv venv -q -p 3.13 venv; uv pip install -q -p venv ipython==$V",
+  "command": [
+    "$W/venv/bin/ipython",
+    "--no-banner"
+  ]
+}

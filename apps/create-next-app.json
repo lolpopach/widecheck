@@ -1,0 +1,9 @@
+{
+  "name": "create-next-app",
+  "version": "16.5.3",
+  "url": "https://github.com/vercel/next.js",
+  "install": "npm init -y >/dev/null; npm i  create-next-app@$V",
+  "command": [
+    "$W/node_modules/.bin/create-next-app"
+  ]
+}

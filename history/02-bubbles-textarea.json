@@ -1,0 +1,11 @@
+{
+  "name": "bubbles textarea",
+  "old": "2.2.1",
+  "new": "2.2.2",
+  "bug": "https://github.com/charmbracelet/bubbles/pull/1067",
+  "what": "Delete removed one code point of a joined character.",
+  "install": "cp $R/history/hosts/textarea/main.go.txt main.go; go mod init host 2>/dev/null; go get charm.land/bubbles/v2@v$V charm.land/bubbletea/v2@v2.4.1; go mod tidy; go build -o app .",
+  "command": [
+    "$W/app"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "pi input, cursor",
+  "old": "0.46.0",
+  "new": "0.47.0",
+  "bug": "https://github.com/earendil-works/pi/pull/719",
+  "what": "The terminal cursor did not follow the text cursor.",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @mariozechner/pi-tui@$V; cp $R/history/hosts/pi.mjs .",
+  "command": [
+    "node",
+    "$W/pi.mjs",
+    "input"
+  ]
+}

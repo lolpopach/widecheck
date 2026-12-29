@@ -1,0 +1,11 @@
+{
+  "name": "AlecAivazis/survey",
+  "old": "2.0.5",
+  "new": "2.0.7",
+  "bug": "https://github.com/AlecAivazis/survey/issues/272",
+  "what": "Backspace and arrows moved one column over a wide character.",
+  "install": "cp $R/history/hosts/survey/main.go.txt main.go; go mod init host 2>/dev/null; go get github.com/AlecAivazis/survey/v2@v$V; go mod tidy; go build -o app .",
+  "command": [
+    "$W/app"
+  ]
+}

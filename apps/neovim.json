@@ -1,0 +1,12 @@
+{
+  "name": "neovim",
+  "version": "0.13.0",
+  "url": "https://github.com/neovim/neovim",
+  "install": "curl -fsSL https://github.com/neovim/neovim/releases/download/v$V/nvim-macos-arm64.tar.gz | tar xz --strip-components 1",
+  "command": [
+    "$W/bin/nvim",
+    "--clean",
+    "$W/new.txt"
+  ],
+  "before": "i"
+}

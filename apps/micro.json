@@ -1,0 +1,10 @@
+{
+  "name": "micro",
+  "version": "2.0.15",
+  "url": "https://github.com/micro-editor/micro",
+  "install": "curl -fsSL https://github.com/micro-editor/micro/releases/download/v$V/micro-$V-macos-arm64.tar.gz | tar xz --strip-components 1",
+  "command": [
+    "$W/micro",
+    "$W/new.txt"
+  ]
+}

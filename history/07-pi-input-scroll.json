@@ -1,0 +1,13 @@
+{
+  "name": "pi input, long text",
+  "old": "0.57.1",
+  "new": "0.58.0",
+  "bug": "https://github.com/earendil-works/pi/issues/1982",
+  "what": "Scrolling counted characters; the program ended with an error.",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @mariozechner/pi-tui@$V; cp $R/history/hosts/pi.mjs .",
+  "command": [
+    "node",
+    "$W/pi.mjs",
+    "input"
+  ]
+}

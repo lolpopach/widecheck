@@ -1,0 +1,10 @@
+{
+  "name": "fish",
+  "version": "4.10.0",
+  "url": "https://github.com/fish-shell/fish-shell",
+  "install": "curl -fsSLO https://github.com/fish-shell/fish-shell/releases/download/$V/fish-$V.app.zip; unzip -q fish-$V.app.zip; ln -s \"$W\"/fish*.app/Contents/Resources/base/usr/local/bin/fish fish",
+  "command": [
+    "$W/fish",
+    "--no-config"
+  ]
+}

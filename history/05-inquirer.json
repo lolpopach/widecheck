@@ -1,0 +1,12 @@
+{
+  "name": "Inquirer.js",
+  "old": "12.1.0",
+  "new": "12.1.1",
+  "bug": "https://github.com/SBoudrias/Inquirer.js/pull/2438",
+  "what": "Rows were counted from the length of the string.",
+  "install": "I=5.2.0; [ $V = 12.1.1 ] && I=5.2.1; printf '{\"private\":true,\"dependencies\":{\"@inquirer/input\":\"%s\"},\"overrides\":{\"@inquirer/core\":\"%s\"}}' $I $V > package.json; npm i --ignore-scripts; cp $R/history/hosts/inq.mjs .",
+  "command": [
+    "node",
+    "$W/inq.mjs"
+  ]
+}

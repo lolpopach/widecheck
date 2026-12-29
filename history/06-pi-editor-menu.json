@@ -1,0 +1,13 @@
+{
+  "name": "pi editor, slash menu open",
+  "old": "0.79.0",
+  "new": "0.79.1",
+  "bug": "https://github.com/earendil-works/pi/pull/5283",
+  "what": "The terminal cursor left the input while the slash menu was open.",
+  "install": "npm init -y >/dev/null; npm i --ignore-scripts @earendil-works/pi-tui@$V; cp $R/history/hosts/pi.mjs .",
+  "command": [
+    "node",
+    "$W/pi.mjs",
+    "editor"
+  ]
+}

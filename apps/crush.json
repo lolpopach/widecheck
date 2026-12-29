@@ -1,0 +1,16 @@
+{
+  "name": "crush",
+  "version": "1.2.1",
+  "url": "https://github.com/charmbracelet/crush",
+  "install": "npm init -y >/dev/null; npm i  @charmland/crush@$V",
+  "command": [
+    "$W/node_modules/.bin/crush"
+  ],
+  "env": {
+    "CRUSH_DISABLE_METRICS": "1",
+    "CRUSH_DISABLE_PROVIDER_AUTO_UPDATE": "1"
+  },
+  "files": {
+    "home/.config/crush/crush.json": "{\"providers\": {\"local\": {\"type\": \"openai-compat\", \"base_url\": \"http://127.0.0.1:9/v1\", \"api_key\": \"not-a-key\", \"models\": [{\"id\": \"none\", \"name\": \"none\", \"context_window\": 8000, \"default_max_tokens\": 100}]}}, \"models\": {\"large\": {\"model\": \"none\", \"provider\": \"local\"}, \"small\": {\"model\": \"none\", \"provider\": \"local\"}}}"
+  }
+}

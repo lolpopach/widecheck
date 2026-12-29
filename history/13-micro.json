@@ -1,0 +1,12 @@
+{
+  "name": "micro command bar",
+  "old": "2.0.14",
+  "new": "2.0.15",
+  "bug": "https://github.com/micro-editor/micro/pull/3919",
+  "what": "Wide characters were drawn as @.",
+  "install": "curl -fsSL https://github.com/micro-editor/micro/releases/download/v$V/micro-$V-macos-arm64.tar.gz | tar xz --strip-components 1",
+  "command": [
+    "$W/micro"
+  ],
+  "before": "\u0005"
+}

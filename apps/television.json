@@ -1,0 +1,11 @@
+{
+  "name": "television",
+  "version": "0.15.9",
+  "url": "https://github.com/alexpasmantier/television",
+  "install": "curl -fsSL https://github.com/alexpasmantier/television/releases/download/$V/tv-$V-aarch64-apple-darwin.tar.gz | tar xz --strip-components 1",
+  "command": [
+    "sh",
+    "-c",
+    "seq 5 | $W/tv"
+  ]
+}

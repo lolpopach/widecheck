@@ -1,0 +1,11 @@
+{
+  "name": "peterh/liner",
+  "old": "101d00149fa2",
+  "new": "1bb0d1c1a25e",
+  "bug": "https://github.com/peterh/liner/issues/42",
+  "what": "Wide characters were counted as one column.",
+  "install": "cp $R/history/hosts/liner/main.go.txt main.go; go mod init host 2>/dev/null; go get github.com/peterh/liner@$V; go mod tidy; go build -o app .",
+  "command": [
+    "$W/app"
+  ]
+}

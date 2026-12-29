@@ -1,0 +1,11 @@
+{
+  "name": "inquire",
+  "old": "0.7.5",
+  "new": "0.8.1",
+  "bug": "https://github.com/mikaelmello/inquire/blob/main/CHANGELOG.md",
+  "what": "Wrong cursor position when typing CJK characters.",
+  "install": "mkdir -p src; cp $R/history/hosts/inquire/main.rs src/; printf '[package]\\nname=\"app\"\\nversion=\"0.1.0\"\\nedition=\"2021\"\\n[dependencies]\\ninquire=\"=%s\"\\n[workspace]\\n' $V > Cargo.toml; cargo build -q",
+  "command": [
+    "$W/target/debug/app"
+  ]
+}

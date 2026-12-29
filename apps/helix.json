@@ -1,0 +1,11 @@
+{
+  "name": "helix",
+  "version": "25.07.1",
+  "url": "https://github.com/helix-editor/helix",
+  "install": "curl -fsSL https://github.com/helix-editor/helix/releases/download/$V/helix-$V-aarch64-macos.tar.xz | tar xJ --strip-components 1",
+  "command": [
+    "$W/hx",
+    "$W/new.txt"
+  ],
+  "before": "i"
+}

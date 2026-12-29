@@ -1,0 +1,12 @@
+{
+  "name": "Textual Input",
+  "old": "0.38.1",
+  "new": "0.39.0",
+  "bug": "https://github.com/Textualize/textual/pull/3408",
+  "what": "The terminal cursor did not follow the text cursor.",
+  "install": "uv venv -q -p 3.11 venv; uv pip install -q -p venv textual==$V; cp $R/history/hosts/tx.py .",
+  "command": [
+    "$W/venv/bin/python",
+    "$W/tx.py"
+  ]
+}

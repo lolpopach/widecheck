@@ -1,0 +1,9 @@
+{
+  "name": "create-vite",
+  "version": "9.4.2",
+  "url": "https://github.com/vitejs/vite",
+  "install": "npm init -y >/dev/null; npm i  create-vite@$V",
+  "command": [
+    "$W/node_modules/.bin/create-vite"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "opencode",
+  "version": "1.19.6",
+  "url": "https://github.com/anomalyco/opencode",
+  "install": "npm init -y >/dev/null; npm i  opencode-ai@$V",
+  "command": [
+    "$W/node_modules/.bin/opencode"
+  ],
+  "env": {
+    "OPENCODE_DISABLE_AUTOUPDATE": "1",
+    "OPENCODE_DISABLE_MODELS_FETCH": "1"
+  }
+}
