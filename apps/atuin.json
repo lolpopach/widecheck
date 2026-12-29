@@ -10,5 +10,8 @@
   ],
   "env": {
     "ATUIN_SESSION": "0"
+  },
+  "files": {
+    "home/.config/atuin/config.toml": "update_check = false\nauto_sync = false\n"
   }
 }

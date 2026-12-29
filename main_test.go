@@ -1,0 +1,275 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/lolpopach/widecheck/internal/check"
+	"github.com/lolpopach/widecheck/internal/term"
+)
+
+// The test binary doubles as the programs under test: small line editors, each
+// with one mistake that real programs have made.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "fake" {
+		fake(os.Args[2])
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fake(mode string) {
+	switch mode {
+	case "quits":
+		fmt.Println("bye")
+		os.Exit(3)
+	case "cooked":
+		fmt.Print("name? ")
+		io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	c := exec.Command("stty", "raw", "-echo")
+	c.Stdin = os.Stdin
+	if err := c.Run(); err != nil {
+		panic(err)
+	}
+	switch mode {
+	case "silent":
+		time.Sleep(time.Minute)
+	case "deaf":
+		fmt.Print("press any key")
+		io.Copy(io.Discard, os.Stdin)
+		return
+	case "hostile": // answers every key with broken sequences
+		fmt.Print("> ")
+		b := make([]byte, 64)
+		for {
+			n, err := os.Stdin.Read(b)
+			if err != nil {
+				return
+			}
+			fmt.Printf("%s\x1b[999999999999;-1H\x1b[?;;;h\x1b]0;\x1b[99999999b\xff\xfe\u200d\u0301\x1b[%dC\x9b\x1b[2;1r\x1bP\x1b\\", b[:n], n)
+		}
+	}
+	width := func(s string) int {
+		if mode == "chars" {
+			return utf8.RuneCountInString(s)
+		}
+		return term.Cluster.Width(s)
+	}
+	var left, right []string // characters before and after the cursor
+	draw := func() {
+		room := 70
+		from := len(left)
+		for w := 0; from > 0; from-- {
+			if w += width(left[from-1]); w > room {
+				break
+			}
+		}
+		fmt.Print("\r\x1b[K> " + strings.Join(left[from:], ""))
+		col := 2 + width(strings.Join(left[from:], ""))
+		rest := room - col
+		for _, r := range right {
+			if rest -= width(r); rest < 0 {
+				break
+			}
+			fmt.Print(r)
+		}
+		if mode == "parked" { // draws its own cursor, forgets the real one
+			under := " "
+			if len(right) > 0 {
+				under = right[0]
+			}
+			fmt.Printf("\r\x1b[%dC\x1b[7m%s\x1b[0m\x1b[5;1H\x1b[2K-- status --\x1b[1;1H", col, under)
+			fmt.Print("\x1b[5;13H")
+			return
+		}
+		fmt.Printf("\r\x1b[%dC", col)
+	}
+	if mode == "parked" {
+		clean := draw
+		draw = func() { fmt.Print("\x1b[1;1H"); clean() }
+	}
+	draw()
+	buf := make([]byte, 1024)
+	var in []byte
+	for {
+		n, err := os.Stdin.Read(buf)
+		if err != nil {
+			return
+		}
+		in = append(in, buf[:n]...)
+		if mode == "splits" {
+			in = []byte(strings.ToValidUTF8(string(in), "\ufffd"))
+		}
+		for len(in) > 0 {
+			s := string(in)
+			switch {
+			case strings.HasPrefix(s, "\x1b[D"), strings.HasPrefix(s, "\x1b[C"):
+				if s[2] == 'D' && len(left) > 0 {
+					right = append([]string{left[len(left)-1]}, right...)
+					left = left[:len(left)-1]
+				} else if s[2] == 'C' && len(right) > 0 {
+					left, right = append(left, right[0]), right[1:]
+				}
+				in = in[3:]
+			case strings.HasPrefix(s, "\x1b[3~"):
+				if len(right) > 0 {
+					right = right[1:]
+				}
+				in = in[4:]
+			case in[0] == 0x7f:
+				if len(left) > 0 {
+					left = left[:len(left)-1]
+				}
+				in = in[1:]
+			case in[0] < 0x20:
+				in = in[1:]
+			case !utf8.FullRune(in):
+				goto wait
+			default:
+				r, n := utf8.DecodeRune(in)
+				if mode == "dies" && len(left) > 1 && r > 0x1100 {
+					panic("line too wide")
+				}
+				left = term.Clusters(strings.Join(left, "") + string(r))
+				in = in[n:]
+			}
+		}
+	wait:
+		draw()
+	}
+}
+
+func widecheck(t *testing.T, mode string, args ...string) (int, check.Report, string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	code := run(append(append([]string{"--json", "--jobs=4"}, args...), "--", os.Args[0], "fake", mode), &out, &errs)
+	var rep check.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("not JSON: %v\n%s%s", err, out.String(), errs.String())
+	}
+	return code, rep, out.String()
+}
+
+func failing(rep check.Report) (ids []string) {
+	for _, r := range rep.Results {
+		if r.Status == check.Fail {
+			ids = append(ids, r.ID+":"+r.Problem)
+		}
+	}
+	return
+}
+
+func TestCorrectProgramPasses(t *testing.T) {
+	t.Parallel()
+	code, rep, _ := widecheck(t, "good")
+	if code != 0 || rep.Summary[check.Fail] != 0 || rep.Summary[check.Pass] < 25 {
+		t.Fatalf("exit %d, %v, failing %v", code, rep.Summary, failing(rep))
+	}
+}
+
+func TestMistakesAreFound(t *testing.T) {
+	for _, c := range []struct{ mode, args, want string }{
+		{"chars", "--case=ko-type,zh-left", "ko-type:cursor"},
+		{"parked", "--case=ko-type", "ime-window:ime"},
+		{"splits", "--case=zh-split,ko-split", "zh-split:text"},
+		{"dies", "--case=ko-type,ja-type", "ko-type:died"},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			t.Parallel()
+			code, rep, raw := widecheck(t, c.mode, c.args)
+			if code != 1 || !slices.Contains(failing(rep), c.want) {
+				t.Errorf("exit %d, failing %v, want %s\n%s", code, failing(rep), c.want, raw)
+			}
+		})
+	}
+}
+
+func TestSaysWhenItCannotTest(t *testing.T) {
+	for mode, want := range map[string]string{
+		"quits":  "ended by itself (exit status 3)",
+		"cooked": "does not read single keys",
+		"silent": "drew nothing",
+		"deaf":   "did not appear",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			code, rep, _ := widecheck(t, mode, "--start=1.5")
+			if code != 2 || !strings.Contains(rep.Error, want) {
+				t.Errorf("exit %d, %q", code, rep.Error)
+			}
+		})
+	}
+	if code, rep, _ := widecheck(t, "good", "--start=1.5", "--ready=nowhere"); code != 2 || !strings.Contains(rep.Error, `"nowhere" did not appear`) {
+		t.Errorf("ready: exit %d, %q", code, rep.Error)
+	}
+}
+
+func TestHostileOutput(t *testing.T) {
+	t.Parallel()
+	_, _, raw := widecheck(t, "hostile", "--case=ko-type,ko-paste")
+	for _, r := range raw {
+		if r < 0x20 && r != '\n' || r >= 0x7f && r < 0xa0 {
+			t.Fatalf("control character %U from the program reached the report", r)
+		}
+	}
+}
+
+func TestTextOutput(t *testing.T) {
+	t.Parallel()
+	var out, errs bytes.Buffer
+	raw := t.TempDir()
+	if code := run([]string{"--case=ko-type", "--save-raw", raw, "--", os.Args[0], "fake", "chars"}, &out, &errs); code != 1 {
+		t.Fatal(code, errs.String())
+	}
+	for _, want := range []string{"FAIL  ko-type", "^ cursor", "^ expected", "Likely cause: The column is the number of characters", "1 failed"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "\x1b") {
+		t.Error("color in output that is not a terminal")
+	}
+	if f, _ := filepath.Glob(raw + "/*-ko-type.raw"); len(f) < 2 {
+		t.Error("raw output was not saved")
+	}
+}
+
+func TestArguments(t *testing.T) {
+	bad := t.TempDir()
+	os.WriteFile(bad+"/x.json", []byte(`{"id":"x","lang":"ko","check":"nope","text":"한글","why":"w","bug":"https://e"}`), 0o644)
+	for _, c := range []struct {
+		args string
+		code int
+		want string
+	}{
+		{"", 2, "widecheck types"},
+		{"--help", 0, "Exit status"},
+		{"--version", 0, version},
+		{"--list --lang ja", 0, "ja-type"},
+		{"--lang xx --list", 2, `unknown language "xx"`},
+		{"--case nope --list", 2, `unknown case "nope"`},
+		{"--size 5x5 -- cat", 2, "--size"},
+		{"--start -1 -- cat", 2, "--start"},
+		{`--before \q -- cat`, 2, "--before"},
+		{"--nope", 2, "--help"},
+		{"-- no-such-program-here", 2, "not found"},
+		{"--list --cases " + bad, 2, `unknown check "nope"`},
+	} {
+		var out bytes.Buffer
+		if code := run(strings.Fields(c.args), &out, &out); code != c.code || !strings.Contains(out.String(), c.want) {
+			t.Errorf("%s: exit %d\n%s", c.args, code, out.String())
+		}
+	}
+}

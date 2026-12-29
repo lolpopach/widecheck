@@ -138,12 +138,32 @@ type Runner struct {
 	mu       sync.Mutex
 	controls map[string]*controlRun
 	caret    caret
+	room     int          // columns from the start of the input to the end of its row
+	alone    sync.RWMutex // held for reading while a program runs
 }
 
-func (r *Runner) open(m term.Model) (*session, error) { return open(r.App, m) }
+// open starts the program. Some refuse to run twice at once, so a failed start
+// is tried again after the others have ended.
+func (r *Runner) open(m term.Model) (*session, error) {
+	r.alone.RLock()
+	s, err := open(r.App, m)
+	if err == nil {
+		return s, nil
+	}
+	r.alone.RUnlock()
+	r.alone.Lock()
+	s, err = open(r.App, m)
+	r.alone.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	r.alone.RLock()
+	return s, nil
+}
 
 func (r *Runner) finish(s *session, name string) {
 	s.close()
+	r.alone.RUnlock()
 	if r.Trace != nil {
 		r.Trace(name, s.raw)
 	}
@@ -153,8 +173,15 @@ func (r *Runner) finish(s *session, name string) {
 // is where terminals put the input method window.
 func (r *Runner) Start() (Input, []Result, error) {
 	r.controls = map[string]*controlRun{}
+	begin := time.Now()
 	in, res, err := r.baseline(term.CodePoint)
 	if err != nil {
+		return in, nil, err
+	}
+	if time.Since(begin) > 3*time.Second { // heavy to start: many copies at once would slow each other down
+		r.Jobs = min(r.Jobs, 3)
+	}
+	if err := r.measure(); err != nil {
 		return in, nil, err
 	}
 	if slices.ContainsFunc(res, func(x Result) bool { return x.Status == Fail }) {
@@ -169,6 +196,29 @@ func (r *Runner) Start() (Input, []Result, error) {
 		}
 	}
 	return in, res, nil
+}
+
+// measure finds how many columns of text the row of the input can take. Text
+// that wraps or scrolls is judged by the edge check only.
+func (r *Runner) measure() error {
+	s, err := r.open(term.CodePoint)
+	if err != nil {
+		return err
+	}
+	defer r.finish(s, "room")
+	text := ""
+	for r.room = 0; r.room < 32; r.room++ {
+		text += string(rune('a' + r.room%23))
+		s.send(text[r.room:])
+		wx, wy := s.place(text)
+		_, ok, _ := s.await(func(sn snapshot) bool {
+			return sn.shows(text, s.x0, s.y0) && caretAt(sn, wx, wy).matches(r.caret)
+		}, patience)
+		if !ok {
+			break
+		}
+	}
+	return nil
 }
 
 const imeWhy = "Terminals open the input method window and draw the unfinished syllable at the terminal cursor. A program that draws its own cursor must still move the real one there, even if it is hidden."
@@ -268,7 +318,7 @@ func (r *Runner) control(c Case, m term.Model) *controlRun {
 			}
 		}
 		if c.Check == "edge" {
-			k.edge = s.edge(u, "", r.caret)
+			k.edge = s.edge(u, "", r.caret, nil)
 		} else {
 			k.out = s.run(kd.steps(u), nil, r.caret)
 		}
@@ -301,7 +351,7 @@ func (r *Runner) judge(c Case) Result {
 	res := r.once(c, term.CodePoint)
 	if res.Status == Pass && c.Disputed {
 		if b := r.once(c, term.Cluster); b.Status == Fail {
-			b.Status, b.Remark = Note, disagree
+			b.Status, b.Remark, b.Cause = Note, disagree, ""
 			return b
 		}
 	}
@@ -313,11 +363,12 @@ func (r *Runner) judge(c Case) Result {
 		return res
 	}
 	if b := r.once(c, term.Cluster); c.Disputed || b.Status != Fail {
-		res.Status, res.Remark = Note, disagree
+		res.Status, res.Remark, res.Cause = Note, disagree, ""
 	}
 	return res
 }
 
+const asciiToo = "ASCII text does not pass this check either."
 const disagree = "Terminals disagree here, so this is not counted as a failure."
 
 // once runs a case in one fresh process.
@@ -330,22 +381,25 @@ func (r *Runner) once(c Case, m term.Model) Result {
 	k := r.control(c, m)
 	switch {
 	case k.err != nil:
-		return skip("The program did not start: " + k.err.Error() + ".")
+		return skip("The program did not start again: " + k.err.Error() + ".")
 	case k.skip != "":
 		return skip(strings.ToUpper(k.skip[:1]) + k.skip[1:] + ".")
 	case c.Check == "edge" && r.caret.none():
 		return skip("The program shows no cursor that can be followed.")
 	case c.Check == "edge" && !k.edge.ok:
-		return skip("ASCII text does not pass this check either.")
+		return skip(asciiToo + " (" + k.edge.do + ")")
+	}
+	u := term.Clusters(c.Text)
+	if need := m.Width(c.Text) + 1; c.Check != "edge" && need > r.room {
+		return skip(fmt.Sprintf("The text needs %d columns and the input has %d. Try a wider --size.", need, r.room))
 	}
 	s, err := r.open(m)
 	if err != nil {
-		return skip("The program did not start: " + err.Error() + ".")
+		return skip("The program did not start again: " + err.Error() + ".")
 	}
 	defer r.finish(s, c.ID)
-	u := term.Clusters(c.Text)
 	if c.Check == "edge" {
-		edgeResult(&res, s, s.edge(u, c.Lead, r.caret))
+		edgeResult(&res, s, s.edge(u, c.Lead, r.caret, &k.edge))
 		return res
 	}
 	steps := kindOf(c.Check).steps(u)
@@ -353,7 +407,7 @@ func (r *Runner) once(c Case, m term.Model) Result {
 	judged, missing := false, map[string]bool{}
 	for i, o := range out {
 		if i >= len(k.out) || k.out[i].died != "" {
-			return skip("ASCII text does not pass this check either.")
+			return skip(asciiToo)
 		}
 		ctl := k.out[i]
 		textJudged := ctl.textOK && (steps[i].same == 0 || ctl.sameOK)
@@ -389,7 +443,7 @@ func (r *Runner) once(c Case, m term.Model) Result {
 		}
 	}
 	if !judged {
-		return skip("ASCII text does not pass this check either.")
+		return skip(asciiToo)
 	}
 	return res
 }

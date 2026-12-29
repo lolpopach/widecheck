@@ -186,10 +186,10 @@ func (c caret) exact() bool { return c.real && c.off == 0 }
 // matches reports whether the caret seen now is as good as the control's.
 func (c caret) matches(control caret) bool {
 	switch {
-	case control.none():
+	case control.none() || c.exact():
 		return true
 	case control.exact():
-		return c.exact()
+		return false
 	}
 	return control.drawn && c.drawn || control.real && c.real && c.off == control.off
 }

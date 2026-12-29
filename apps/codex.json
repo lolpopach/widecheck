@@ -4,9 +4,10 @@
   "url": "https://github.com/openai/codex",
   "install": "npm init -y >/dev/null; npm i  @openai/codex@$V",
   "command": [
-    "$W/node_modules/.bin/codex"
+    "$W/node_modules/.bin/codex",
+    "--no-daemon"
   ],
   "files": {
-    "home/.codex/config.toml": "model = \"none\"\nmodel_provider = \"local\"\ncheck_for_update_on_startup = false\n[model_providers.local]\nname = \"local\"\nbase_url = \"http://127.0.0.1:9/v1\"\n[projects.\"$W/run\"]\ntrust_level = \"trusted\"\n[analytics]\nenabled = false\n"
+    "home/.codex/config.toml": "model = \"none\"\nmodel_provider = \"local\"\ncheck_for_update_on_startup = false\n[model_providers.local]\nname = \"local\"\nbase_url = \"http://127.0.0.1:9/v1\"\n[projects.\"$W/home/run\"]\ntrust_level = \"trusted\"\n[analytics]\nenabled = false\n"
   }
 }

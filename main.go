@@ -168,8 +168,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case rep.Summary[check.Fail] > 0:
 		return 1
-	case rep.Summary[check.Pass]+rep.Summary[check.Note] == 0:
-		return 2
+	case !slices.ContainsFunc(rep.Results[len(first):], func(r check.Result) bool { return r.Status != check.Skip }):
+		return 2 // no case could be judged
 	}
 	return 0
 }

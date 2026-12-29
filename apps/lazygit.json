@@ -2,7 +2,7 @@
   "name": "lazygit",
   "version": "0.69.0",
   "url": "https://github.com/jesseduffield/lazygit",
-  "install": "curl -fsSL https://github.com/jesseduffield/lazygit/releases/download/v$V/lazygit_$V_darwin_arm64.tar.gz | tar xz; mkdir -p run; cd run; git init -q; echo a > a; git add a",
+  "install": "curl -fsSL https://github.com/jesseduffield/lazygit/releases/download/v$V/lazygit_${V}_darwin_arm64.tar.gz | tar xz; cd home/run; git init -q; echo a > a; git add a",
   "command": [
     "$W/lazygit"
   ],

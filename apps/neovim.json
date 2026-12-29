@@ -6,6 +6,7 @@
   "command": [
     "$W/bin/nvim",
     "--clean",
+    "-n",
     "$W/new.txt"
   ],
   "before": "i"

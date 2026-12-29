@@ -4,7 +4,8 @@
 //	go run ./cmd/survey history         old and fixed versions of known bugs
 //	go run ./cmd/survey -only fzf apps  one of them
 //
-// Programs get an empty HOME inside .work/ and none of your environment.
+// Results stay in .work/results, the bytes each program wrote in .work/raw; the
+// programs are deleted after their test. Programs get an empty HOME inside .work/ and none of your environment.
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -55,11 +57,12 @@ var root, work string
 func main() {
 	log.SetFlags(0)
 	only := flag.String("only", "", "names, separated by commas")
-	installOnly := flag.Bool("install", false, "install and stop")
-	parallel := flag.Int("parallel", 3, "programs tested at the same time")
+	keep := flag.Bool("keep", false, "do not delete the programs afterwards")
+	installOnly := flag.Bool("install", false, "install, keep and stop")
+	parallel := flag.Int("parallel", 2, "programs handled at the same time")
 	flag.Parse()
 	if flag.NArg() != 1 || (flag.Arg(0) != "apps" && flag.Arg(0) != "history") {
-		log.Fatal("usage: go run ./cmd/survey [-only NAME,NAME] [-install] apps|history")
+		log.Fatal("usage: go run ./cmd/survey [-only NAME,NAME] [-keep] [-install] apps|history")
 	}
 	kind := flag.Arg(0)
 	root, _ = os.Getwd()
@@ -84,47 +87,43 @@ func main() {
 			log.Fatalf("%s: %v", f, err)
 		}
 		e.id = strings.TrimSuffix(filepath.Base(f), ".json")
-		if *only != "" && !slices.Contains(strings.Split(*only, ","), e.id) {
-			continue
-		}
 		for _, v := range []string{e.Version, e.Old, e.New} {
 			if v != "" {
 				jobs = append(jobs, &job{e: e, version: v, dir: filepath.Join(work, e.id+"-"+v)})
 			}
 		}
 	}
-	for _, j := range jobs { // one at a time: installs are heavy
-		if err := j.install(); err != nil {
-			j.err = err
-			log.Printf("%-22s %-14s not installed: %v", j.e.id, j.version, err)
-		}
-	}
-	if *installOnly {
-		return
-	}
-	slots := make(chan bool, *parallel)
+	// Each program is installed, tested and deleted before the next one starts,
+	// so that the disk holds few of them at a time.
+	todo := make(chan *job)
 	done := make(chan bool)
-	for _, j := range jobs {
+	for range *parallel {
 		go func() {
-			slots <- true
-			if j.err == nil {
-				j.test()
+			for j := range todo {
+				j.do(*installOnly, *keep)
 			}
-			s := j.report.Summary
-			if j.err != nil {
-				log.Printf("%-22s %-14s %v", j.e.id, j.version, j.err)
-			} else {
-				log.Printf("%-22s %-14s %d passed, %d failed, %d notes, %d not tested, %.0f s", j.e.id, j.version, s[check.Pass], s[check.Fail], s[check.Note], s[check.Skip], j.report.Duration)
-			}
-			<-slots
 			done <- true
 		}()
 	}
-	for range jobs {
+	stop := watchDisk()
+	for _, j := range jobs {
+		if *only == "" || slices.Contains(strings.Split(*only, ","), j.e.id) {
+			todo <- j
+		}
+	}
+	close(todo)
+	for range *parallel {
 		<-done
 	}
-	if *only != "" {
-		return // the tables need every program
+	if !*keep && !*installOnly {
+		remove(filepath.Join(work, "cache"))
+	}
+	log.Printf("peak size of .work: %d MB", stop())
+	if *installOnly {
+		return
+	}
+	for _, j := range jobs {
+		j.load()
 	}
 	var b strings.Builder
 	if kind == "apps" {
@@ -137,6 +136,80 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Println("wrote", file)
+}
+
+func (j *job) do(installOnly, keep bool) {
+	err := j.install()
+	if err == nil && !installOnly {
+		j.test()
+		err = j.load()
+	}
+	if err != nil {
+		log.Printf("%-22s %-14s %v", j.e.id, j.version, err)
+	} else if !installOnly {
+		s := j.report.Summary
+		log.Printf("%-22s %-14s %d passed, %d failed, %d notes, %d not tested, %.0f s", j.e.id, j.version, s[check.Pass], s[check.Fail], s[check.Note], s[check.Skip], j.report.Duration)
+	}
+	if !keep && !installOnly {
+		remove(j.dir)
+	}
+}
+
+// remove deletes a folder of ours; Go makes its module folders read-only.
+func remove(dir string) {
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o755)
+		}
+		return nil
+	})
+	if err := os.RemoveAll(dir); err != nil {
+		log.Println(err)
+	}
+}
+
+// watchDisk measures the work folder every few seconds; the returned function
+// stops it and gives the largest size seen, in MB.
+func watchDisk() func() int64 {
+	quit, peak := make(chan bool), int64(0)
+	go func() {
+		for {
+			var n int64
+			filepath.WalkDir(work, func(_ string, d fs.DirEntry, err error) error {
+				if err == nil && d.Type().IsRegular() {
+					if i, err := d.Info(); err == nil {
+						n += i.Size()
+					}
+				}
+				return nil
+			})
+			peak = max(peak, n)
+			select {
+			case <-quit:
+				quit <- true
+				return
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}()
+	return func() int64 { quit <- true; <-quit; return peak >> 20 }
+}
+
+func (j *job) result() string { return filepath.Join(work, "results", j.e.id+"-"+j.version+".json") }
+
+// load reads the saved result, so that the tables can be written again after a
+// single program was tested.
+func (j *job) load() error {
+	b, err := os.ReadFile(j.result())
+	if err != nil {
+		j.err = fmt.Errorf("not run")
+		return j.err
+	}
+	j.err = json.Unmarshal(b, &j.report)
+	if j.err == nil && j.report.Error != "" {
+		j.err = fmt.Errorf("could not test: %s", j.report.Error)
+	}
+	return j.err
 }
 
 func (j *job) expand(s string) string {
@@ -164,10 +237,8 @@ func (j *job) install() error {
 	if old, err := os.ReadFile(stamp); err == nil && string(old) == j.e.Install {
 		return j.writeFiles()
 	}
-	if err := os.RemoveAll(j.dir); err != nil {
-		return err
-	}
-	for _, d := range []string{"home", "tmp", "run"} {
+	remove(j.dir)
+	for _, d := range []string{"home/run", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(j.dir, d), 0o755); err != nil {
 			return err
 		}
@@ -217,20 +288,19 @@ func (j *job) args() []string {
 func (j *job) test() {
 	raw := filepath.Join(work, "raw", j.e.id+"-"+j.version)
 	os.RemoveAll(raw)
+	os.Remove(j.result())
 	c := exec.Command(filepath.Join(work, "widecheck"), append([]string{"--json", "--jobs", "4", "--start", "40", "--save-raw", raw}, j.args()...)...)
-	c.Dir, c.Env = filepath.Join(j.dir, "run"), j.env(false)
+	c.Dir, c.Env = filepath.Join(j.dir, "home", "run"), j.env(false)
 	var out, errs bytes.Buffer
 	c.Stdout, c.Stderr = &out, &errs
 	t := time.AfterFunc(10*time.Minute, func() { c.Process.Kill() })
-	c.Run() // the exit status repeats what the report says
+	err := c.Run() // the exit status repeats what the report says
 	t.Stop()
-	if err := json.Unmarshal(out.Bytes(), &j.report); err != nil {
-		j.err = fmt.Errorf("no report: %v %s", err, errs.String())
-		return
-	}
-	os.WriteFile(filepath.Join(work, "results", j.e.id+"-"+j.version+".json"), bytes.ReplaceAll(out.Bytes(), []byte(j.dir), []byte("$W")), 0o644)
-	if j.report.Error != "" {
-		j.err = fmt.Errorf("could not test: %s\n%s", j.report.Error, strings.Join(j.report.Screen, "\n"))
+	b := bytes.ReplaceAll(out.Bytes(), []byte(j.dir), []byte("$W"))
+	if len(b) == 0 {
+		log.Printf("%s: no report: %v %s", j.e.id, err, errs.String())
+	} else if err := os.WriteFile(j.result(), b, 0o644); err != nil {
+		log.Println(err)
 	}
 }
 

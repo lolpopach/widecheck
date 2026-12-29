@@ -52,12 +52,13 @@ type session struct {
 	raw  []byte
 	done chan struct{}
 	exit string
+	keys chan string // written by a goroutine: a program that stops reading must not stop us
 
 	x0, y0 int // where typed text appears
 }
 
 func start(app App, m term.Model) (*session, error) {
-	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), done: make(chan struct{})}
+	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), done: make(chan struct{}), keys: make(chan string, 4096)}
 	s.term.KeepCut = m == term.CodePoint
 	s.cmd = exec.Command(app.Command[0], app.Command[1:]...)
 	s.cmd.Dir = app.Dir
@@ -81,7 +82,12 @@ func start(app App, m term.Model) (*session, error) {
 		return nil, fmt.Errorf("cannot start %s: %w", app.Command[0], err)
 	}
 	s.pty = f
-	s.term.Reply = func(b []byte) { go f.Write(append([]byte(nil), b...)) }
+	s.term.Reply = func(b []byte) { s.write(string(b)) }
+	go func() {
+		for k := range s.keys {
+			io.WriteString(f, k)
+		}
+	}()
 	go s.read()
 	return s, nil
 }
@@ -109,6 +115,13 @@ func (s *session) read() {
 	}
 	s.mu.Unlock()
 	close(s.done)
+}
+
+func (s *session) write(k string) {
+	select {
+	case s.keys <- k:
+	default: // the program has not read anything for thousands of keys
+	}
 }
 
 func (s *session) dead() bool {
@@ -155,7 +168,7 @@ func (s *session) send(chunks ...string) {
 		if app && strings.HasPrefix(c, "\x1b[") && len(c) == 3 { // arrow keys in application mode
 			c = "\x1bO" + c[2:]
 		}
-		io.WriteString(s.pty, c)
+		s.write(c)
 	}
 }
 
@@ -251,13 +264,17 @@ func open(app App, m term.Model) (*session, error) {
 		return nil, errUntestable{fmt.Sprintf(format, a...), sn.text()}
 	}
 	begin := time.Now()
-	for { // ready: reads keys itself, has drawn something, and has stopped drawing
-		sn, idle := s.snap()
+	screen, changed := "", begin
+	for { // ready: reads keys itself, has drawn something, and the screen has stopped changing
+		sn, _ := s.snap()
+		if t := strings.Join(sn.text(), "\n"); t != screen {
+			screen, changed = t, time.Now()
+		}
 		raw, seen := rawMode(s.pty), !sn.empty()
 		if app.Ready != "" {
-			seen = strings.Contains(strings.Join(sn.text(), "\n"), app.Ready)
+			seen = strings.Contains(screen, app.Ready)
 		}
-		if raw && seen && (idle > 300*time.Millisecond || time.Since(begin) > app.Start/2 && idle > 0) {
+		if raw && seen && (time.Since(changed) > 300*time.Millisecond || time.Since(begin) > app.Start/2) {
 			break
 		}
 		if s.dead() {
