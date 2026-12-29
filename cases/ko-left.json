@@ -1,0 +1,8 @@
+{
+  "id": "ko-left",
+  "lang": "ko",
+  "check": "left",
+  "text": "수정해줘",
+  "why": "Left must cross two columns.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/126"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "zh-split",
+  "lang": "zh",
+  "check": "split",
+  "text": "没问题",
+  "why": "One Chinese character is three bytes. Over SSH they can arrive in two reads.",
+  "bug": "https://github.com/anthropics/claude-code/issues/40396"
+}

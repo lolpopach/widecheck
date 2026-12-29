@@ -1,0 +1,8 @@
+{
+  "id": "ko-delete",
+  "lang": "ko",
+  "check": "delete",
+  "text": "다시 해줘",
+  "why": "Delete must remove a whole syllable.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/272"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "ja-left",
+  "lang": "ja",
+  "check": "left",
+  "text": "ファイル名",
+  "why": "Left must cross two columns, also over katakana.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/126"
+}

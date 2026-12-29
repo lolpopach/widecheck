@@ -1,0 +1,9 @@
+{
+  "id": "zh-circled-left",
+  "lang": "zh",
+  "check": "left",
+  "text": "①②③",
+  "why": "Ambiguous width (UAX #11): one column in most terminals, two in some East Asian setups.",
+  "bug": "https://github.com/anomalyco/opencode/issues/67258",
+  "disputed": true
+}

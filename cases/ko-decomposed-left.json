@@ -1,0 +1,9 @@
+{
+  "id": "ko-decomposed-left",
+  "lang": "ko",
+  "check": "left",
+  "text": "\u1112\u1161\u11ab\u1100\u1173\u11af",
+  "why": "File names from macOS arrive as separate vowels and consonants (NFD). Most terminals join them, some do not.",
+  "bug": "https://github.com/charmbracelet/bubbles/pull/1067",
+  "disputed": true
+}

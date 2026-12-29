@@ -1,0 +1,8 @@
+{
+  "id": "zh-paste",
+  "lang": "zh",
+  "check": "paste",
+  "text": "报错了，怎么办？",
+  "why": "Pasted text with fullwidth punctuation.",
+  "bug": "https://github.com/anomalyco/opencode/issues/31470"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "ko-paste",
+  "lang": "ko",
+  "check": "paste",
+  "text": "오류가 나요",
+  "why": "A pasted error report with a space in it.",
+  "bug": "https://github.com/anomalyco/opencode/issues/31470"
+}

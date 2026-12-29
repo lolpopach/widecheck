@@ -1,0 +1,8 @@
+{
+  "id": "ko-edge",
+  "lang": "ko",
+  "check": "edge",
+  "text": "가나다라마바사",
+  "why": "The text runs past the right edge. The program must count columns to know where the line ends.",
+  "bug": "https://github.com/earendil-works/pi/issues/1982"
+}

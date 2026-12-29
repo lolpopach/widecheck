@@ -1,0 +1,9 @@
+{
+  "id": "ja-dakuten-left",
+  "lang": "ja",
+  "check": "left",
+  "text": "か\u3099き\u3099",
+  "why": "The voicing mark as a separate code point, as in macOS file names.",
+  "bug": "https://github.com/charmbracelet/bubbles/pull/1067",
+  "disputed": true
+}

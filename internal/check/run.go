@@ -1,0 +1,572 @@
+// Package check types Korean, Japanese and Chinese text into a program and
+// compares what the screen shows with what the same steps show for ASCII.
+package check
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/lolpopach/widecheck/internal/term"
+)
+
+// Case is one data file in cases/.
+type Case struct {
+	ID    string `json:"id"`
+	Lang  string `json:"lang"`  // ko, ja, zh or any
+	Check string `json:"check"` // one of the kinds in steps.go
+	Text  string `json:"text"`
+	Lead  string `json:"lead,omitempty"` // edge only: typed first, to shift the text by one column
+	Why   string `json:"why"`
+	Bug   string `json:"bug"`
+	// Disputed marks text whose width terminals disagree on. A problem with it
+	// is reported as a note, never as a failure.
+	Disputed bool `json:"disputed,omitempty"`
+}
+
+// LoadCases reads and validates every case file.
+func LoadCases(dir fs.FS) ([]Case, error) {
+	files, err := fs.Glob(dir, "*.json")
+	if err != nil {
+		return nil, err
+	}
+	var out []Case
+	for _, f := range files {
+		b, err := fs.ReadFile(dir, f)
+		if err != nil {
+			return nil, err
+		}
+		var c Case
+		d := json.NewDecoder(strings.NewReader(string(b)))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&c); err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		u := term.Clusters(c.Text)
+		switch {
+		case c.ID+".json" != path.Base(f):
+			err = fmt.Errorf("id must be the file name")
+		case !slices.Contains([]string{"ko", "ja", "zh", "any"}, c.Lang):
+			err = fmt.Errorf("lang must be ko, ja, zh or any")
+		case kindOf(c.Check) == nil:
+			err = fmt.Errorf("unknown check %q", c.Check)
+		case len(u) < 2:
+			err = fmt.Errorf("text needs at least two characters")
+		case c.Check == "word" && !strings.Contains(c.Text, " "):
+			err = fmt.Errorf("a word check needs a space in its text")
+		case c.Why == "" || !strings.HasPrefix(c.Bug, "https://"):
+			err = fmt.Errorf("why and bug (a link) are required")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		out = append(out, c)
+	}
+	order := func(c Case) int { return slices.IndexFunc(kinds, func(k kind) bool { return k.name == c.Check }) }
+	slices.SortStableFunc(out, func(a, b Case) int {
+		if a.Disputed != b.Disputed {
+			if b.Disputed {
+				return -1
+			}
+			return 1
+		}
+		return order(a) - order(b)
+	})
+	return out, nil
+}
+
+// The status of a result.
+const (
+	Pass = "pass"
+	Fail = "fail"
+	Note = "note"       // seen, but not a failure: terminals disagree, or it did not happen again
+	Skip = "not_tested" // the ASCII control failed or the program lacks the feature
+)
+
+// Result is the outcome of one case.
+type Result struct {
+	ID        string   `json:"id"`
+	Lang      string   `json:"lang"`
+	Check     string   `json:"check"`
+	Text      string   `json:"text"`
+	Status    string   `json:"status"`
+	Problem   string   `json:"problem,omitempty"` // text, cursor, leftovers, edge, died, ime
+	Did       string   `json:"did,omitempty"`
+	Expected  string   `json:"expected,omitempty"`
+	Got       string   `json:"got,omitempty"`
+	WantCol   *int     `json:"expected_column,omitempty"`
+	GotCol    *int     `json:"actual_column,omitempty"`
+	Cause     string   `json:"likely_cause,omitempty"`
+	Remark    string   `json:"remark,omitempty"`
+	NotTested []string `json:"not_tested,omitempty"` // parts that were not judged
+	Before    []string `json:"before,omitempty"`     // screen rows
+	After     []string `json:"after,omitempty"`
+	Why       string   `json:"why,omitempty"`
+	Bug       string   `json:"bug,omitempty"`
+
+	step int
+}
+
+// Input is where the program shows typed text. Columns and rows start at 1.
+type Input struct {
+	Row    int    `json:"row"`
+	Column int    `json:"column"`
+	Cursor string `json:"cursor"` // terminal, drawn or none
+}
+
+type controlRun struct {
+	once sync.Once
+	out  []outcome
+	edge edgeOutcome
+	skip string
+	err  error
+}
+
+// Runner tests one program.
+type Runner struct {
+	App   App
+	Jobs  int
+	Trace func(name string, raw []byte) // receives the program's output, for --save-raw
+
+	mu       sync.Mutex
+	controls map[string]*controlRun
+	caret    caret
+}
+
+func (r *Runner) open(m term.Model) (*session, error) { return open(r.App, m) }
+
+func (r *Runner) finish(s *session, name string) {
+	s.close()
+	if r.Trace != nil {
+		r.Trace(name, s.raw)
+	}
+}
+
+// Start finds the input and judges the position of the terminal cursor, which
+// is where terminals put the input method window.
+func (r *Runner) Start() (Input, []Result, error) {
+	r.controls = map[string]*controlRun{}
+	in, res, err := r.baseline(term.CodePoint)
+	if err != nil {
+		return in, nil, err
+	}
+	if slices.ContainsFunc(res, func(x Result) bool { return x.Status == Fail }) {
+		_, again, err := r.baseline(term.Cluster)
+		if err != nil {
+			return in, nil, err
+		}
+		for i := range res {
+			if res[i].Status == Fail && again[i].Status != Fail {
+				res[i].Status, res[i].Remark = Note, "This did not happen again in a second run."
+			}
+		}
+	}
+	return in, res, nil
+}
+
+const imeWhy = "Terminals open the input method window and draw the unfinished syllable at the terminal cursor. A program that draws its own cursor must still move the real one there, even if it is hidden."
+const imeBug = "https://github.com/anthropics/claude-code/issues/19207"
+
+func (r *Runner) baseline(m term.Model) (Input, []Result, error) {
+	s, err := r.open(m)
+	if err != nil {
+		return Input{}, nil, err
+	}
+	defer r.finish(s, "ime")
+	u := ascii(strings.Split("1234", ""))
+	first, _ := s.snap()
+	out := s.run(kindOf("type").steps(u), nil, caret{real: true})
+	o := out[len(out)-1]
+	if o.died != "" {
+		return Input{}, nil, errUntestable{"the program ended while plain ASCII was typed (" + o.died + ")", o.snap.text()}
+	}
+	if !o.textOK {
+		return Input{}, nil, errUntestable{"plain ASCII letters did not stay where they were typed", o.snap.text()}
+	}
+	r.caret = o.caret
+	in := Input{s.y0 + 1, s.x0 + 1, "none"}
+	switch {
+	case o.caret.exact():
+		in.Cursor = "terminal"
+	case o.caret.drawn:
+		in.Cursor = "drawn"
+	case o.caret.real:
+		in.Cursor = "terminal"
+	}
+
+	idle := Result{ID: "ime-window", Lang: "any", Check: "ime", Text: join(u), Status: Pass, Why: imeWhy, Bug: imeBug}
+	menu := Result{ID: "ime-window-menu", Lang: "any", Check: "ime", Text: "/", Status: Pass, Why: "The same while a menu is open: many chat programs open one when / is typed.", Bug: "https://github.com/earendil-works/pi/pull/5283"}
+	ime := func(res *Result, before, sn snapshot, wx, wy int, did string) {
+		res.Did = did
+		if sn.y == wy && sn.x == wx {
+			return
+		}
+		res.Problem = "ime"
+		if sn.y == wy && abs(sn.x-wx) == 1 {
+			res.Status, res.Remark = Note, "The terminal cursor is one column away from the text cursor."
+		} else {
+			res.Status = Fail
+			res.Expected = fmt.Sprintf("terminal cursor at row %d, column %d", wy+1, wx+1)
+			res.Got = fmt.Sprintf("terminal cursor at row %d, column %d", sn.y+1, min(sn.x, s.app.Cols-1)+1)
+			res.Cause = "The program draws its own cursor and leaves the terminal cursor where the last redraw ended."
+		}
+		a, b := wx+1, min(sn.x, s.app.Cols-1)+1
+		res.WantCol, res.GotCol = &a, &b
+		res.Before, res.After = pictureOf(before, wy, wy, -1, -1), pictureIME(sn, wx, wy)
+	}
+	wx, wy := s.place(join(u))
+	ime(&idle, first, o.snap, wx, wy, "typed "+join(u))
+	if idle.Status != Fail {
+		for range u {
+			s.send(back)
+		}
+		s.await(func(sn snapshot) bool { return !strings.HasPrefix(sn.from(s.x0, s.y0), "a") }, patience)
+		s.send("/")
+		sn, _, _ := s.await(func(sn snapshot) bool { return sn.y == s.y0 && sn.x == s.x0+1+o.caret.off }, patience)
+		if strings.HasPrefix(sn.from(s.x0, s.y0), "/") {
+			ime(&menu, o.snap, sn, s.x0+1, s.y0, "typed /")
+		} else {
+			menu.Status, menu.Remark = Skip, "Typing / did not put it in the input."
+		}
+	} else {
+		menu.Status, menu.Remark = Skip, "The terminal cursor is already in the wrong place without a menu."
+	}
+	return in, []Result{idle, menu}, nil
+}
+
+// control runs the ASCII version of a case, once for each shape of text.
+func (r *Runner) control(c Case, m term.Model) *controlRun {
+	u := ascii(term.Clusters(c.Text))
+	if c.Check == "edge" {
+		u = strings.Split("ab cd ef gh jk lm no", " ")
+	}
+	key := fmt.Sprint(c.Check, "|", join(u), "|", m)
+	r.mu.Lock()
+	k := r.controls[key]
+	if k == nil {
+		k = &controlRun{}
+		r.controls[key] = k
+	}
+	r.mu.Unlock()
+	k.once.Do(func() {
+		var s *session
+		if s, k.err = r.open(m); k.err != nil {
+			return
+		}
+		defer r.finish(s, "ascii-"+c.Check)
+		kd := kindOf(c.Check)
+		if kd.needs != nil {
+			if k.skip = kd.needs(s); k.skip != "" {
+				return
+			}
+		}
+		if c.Check == "edge" {
+			k.edge = s.edge(u, "", r.caret)
+		} else {
+			k.out = s.run(kd.steps(u), nil, r.caret)
+		}
+	})
+	return k
+}
+
+// Run tests the cases, several at a time, and emits results in order.
+func (r *Runner) Run(cases []Case, emit func(Result)) {
+	out := make([]chan Result, len(cases))
+	slots := make(chan struct{}, max(1, r.Jobs))
+	for i := range out {
+		out[i] = make(chan Result, 1)
+	}
+	go func() {
+		for i, c := range cases {
+			slots <- struct{}{}
+			go func() {
+				out[i] <- r.judge(c)
+				<-slots
+			}()
+		}
+	}()
+	for i := range out {
+		emit(<-out[i])
+	}
+}
+
+func (r *Runner) judge(c Case) Result {
+	res := r.once(c, term.CodePoint)
+	if res.Status == Pass && c.Disputed {
+		if b := r.once(c, term.Cluster); b.Status == Fail {
+			b.Status, b.Remark = Note, disagree
+			return b
+		}
+	}
+	if res.Status != Fail {
+		return res
+	}
+	if again := r.once(c, term.CodePoint); again.Status != Fail || again.step != res.step || again.Problem != res.Problem {
+		res.Status, res.Remark = Note, "This did not happen again in a second run."
+		return res
+	}
+	if b := r.once(c, term.Cluster); c.Disputed || b.Status != Fail {
+		res.Status, res.Remark = Note, disagree
+	}
+	return res
+}
+
+const disagree = "Terminals disagree here, so this is not counted as a failure."
+
+// once runs a case in one fresh process.
+func (r *Runner) once(c Case, m term.Model) Result {
+	res := Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Pass, Why: c.Why, Bug: c.Bug}
+	skip := func(why string) Result {
+		res.Status, res.Remark = Skip, why
+		return res
+	}
+	k := r.control(c, m)
+	switch {
+	case k.err != nil:
+		return skip("The program did not start: " + k.err.Error() + ".")
+	case k.skip != "":
+		return skip(strings.ToUpper(k.skip[:1]) + k.skip[1:] + ".")
+	case c.Check == "edge" && r.caret.none():
+		return skip("The program shows no cursor that can be followed.")
+	case c.Check == "edge" && !k.edge.ok:
+		return skip("ASCII text does not pass this check either.")
+	}
+	s, err := r.open(m)
+	if err != nil {
+		return skip("The program did not start: " + err.Error() + ".")
+	}
+	defer r.finish(s, c.ID)
+	u := term.Clusters(c.Text)
+	if c.Check == "edge" {
+		edgeResult(&res, s, s.edge(u, c.Lead, r.caret))
+		return res
+	}
+	steps := kindOf(c.Check).steps(u)
+	out := s.run(steps, k.out, r.caret)
+	judged, missing := false, map[string]bool{}
+	for i, o := range out {
+		if i >= len(k.out) || k.out[i].died != "" {
+			return skip("ASCII text does not pass this check either.")
+		}
+		ctl := k.out[i]
+		textJudged := ctl.textOK && (steps[i].same == 0 || ctl.sameOK)
+		judged = judged || (textJudged || !ctl.caret.none()) && (i > 0 || len(steps) == 1)
+		if !textJudged {
+			missing["text"] = true
+		}
+		if ctl.caret.none() {
+			missing["cursor"] = true
+		}
+		problem := ""
+		switch {
+		case o.died != "":
+			problem = "died"
+		case ctl.textOK && !o.textOK:
+			problem = "text"
+		case ctl.sameOK && !o.sameOK:
+			problem = "leftovers"
+		case !ctl.caret.none() && !o.caretOK:
+			problem = "cursor"
+		}
+		if problem != "" {
+			explain(&res, s, steps, out, i, problem, ctl)
+			return res
+		}
+		if o.late > 0 && res.Remark == "" {
+			res.Remark = fmt.Sprintf("After %q the screen was wrong for %d ms and then repaired itself.", steps[i].do, o.late)
+		}
+	}
+	for _, p := range []string{"text", "cursor"} {
+		if missing[p] {
+			res.NotTested = append(res.NotTested, p)
+		}
+	}
+	if !judged {
+		return skip("ASCII text does not pass this check either.")
+	}
+	return res
+}
+
+func explain(res *Result, s *session, steps []step, out []outcome, i int, problem string, ctl outcome) {
+	st, o := steps[i], out[i]
+	res.Status, res.Problem, res.Did, res.step = Fail, problem, st.do, i
+	prev := o.snap
+	if i > 0 {
+		prev = out[i-1].snap
+	}
+	want, got := -1, -1
+	switch problem {
+	case "died":
+		res.Expected, res.Got = "the program keeps running", "it ended: "+o.died
+	case "text":
+		res.Expected, res.Got = quote(st.text), quote(clip(o.snap.from(s.x0, s.y0), 60))
+	case "leftovers":
+		res.Expected, res.Got = "the same screen as before the deleted characters were typed", "a different screen"
+	case "cursor":
+		want = o.wantX + ctl.caret.off
+		if ctl.caret.drawn && !ctl.caret.exact() {
+			want = o.wantX
+			res.Expected, res.Got = fmt.Sprintf("drawn cursor at column %d", want+1), "it is not there"
+		} else {
+			got = min(o.gotX, s.app.Cols)
+			res.Expected, res.Got = fmt.Sprintf("cursor at column %d", want+1), fmt.Sprintf("cursor at column %d", got+1)
+			if o.gotY != s.y0 {
+				res.Got = fmt.Sprintf("cursor at row %d, column %d", o.gotY+1, got+1)
+			}
+			g := got + 1
+			res.GotCol = &g
+		}
+		w := want + 1
+		res.WantCol = &w
+	}
+	res.Cause = cause(s, steps, out, i, problem, ctl)
+	from, to := s.y0, s.y0
+	if problem == "died" || problem == "leftovers" {
+		from, to = 0, len(o.snap.cells)-1
+	}
+	res.Before, res.After = pictureOf(prev, from, to, -1, -1), pictureOf(o.snap, from, to, want, got)
+}
+
+func cause(s *session, steps []step, out []outcome, i int, problem string, ctl outcome) string {
+	st, o := steps[i], out[i]
+	switch problem {
+	case "text":
+		shown := o.snap.from(s.x0, s.y0)
+		switch {
+		case strings.ContainsRune(shown, utf8.RuneError):
+			return "Each read is decoded on its own, so a character whose bytes arrive in two reads is lost."
+		case i > 0 && out[i-1].gotX-s.x0 != s.term.Model.Width(steps[i-1].before) && !out[i-1].caretOK:
+			return "The program edits at a column that is not where the text cursor is."
+		}
+	case "leftovers":
+		return "The program erased fewer columns than the characters take."
+	case "cursor":
+		if !ctl.caret.exact() || o.gotY != s.y0 {
+			return ""
+		}
+		g, p := o.gotX-s.x0, st.before
+		w := s.term.Model.Width(p)
+		switch {
+		case g == utf8.RuneCountInString(p) && g != w:
+			return "The column is the number of characters. These characters take two columns each."
+		case g == len(utf16.Encode([]rune(p))) && g != w:
+			return "The column is the length in UTF-16 units, not in terminal columns."
+		case g == len(p) && g != w:
+			return "The column is the number of bytes, not of terminal columns."
+		case i > 0 && out[i-1].gotX-o.gotX == 1:
+			return "The cursor moved one column over a character that takes two."
+		}
+	}
+	return ""
+}
+
+func edgeResult(res *Result, s *session, e edgeOutcome) {
+	if e.ok {
+		return
+	}
+	res.Status, res.Did, res.step = Fail, e.do, e.n
+	from, to := max(0, s.y0-1), min(len(e.after.cells)-1, max(s.y0, e.after.y, e.before.y)+1)
+	switch e.what {
+	case "died":
+		res.Problem, res.Expected, res.Got = "died", "the program keeps running", fmt.Sprintf("it ended after %d characters: %s", e.n, e.why)
+		res.Cause = "A line became wider than the screen because its width was counted in characters."
+		from, to = 0, len(e.after.cells)-1
+	case "edge":
+		res.Problem, res.Expected, res.Got = "edge", "the cursor right after the last character typed", fmt.Sprintf("cursor at row %d, column %d", e.after.y+1, min(e.after.x, s.app.Cols-1)+1)
+		res.Cause = "The width of the line was counted without the columns of wide characters, or without the empty column left where one did not fit."
+	case "back":
+		res.Problem, res.Expected, res.Got = "leftovers", "the same screen as before the deleted characters were typed", "a different screen"
+		res.Cause = "The number of rows or columns to redraw was counted in characters."
+		res.Before = pictureOf(e.want, from, to, -1, -1)
+		res.After = pictureOf(e.after, from, to, -1, -1)
+		return
+	}
+	res.Before, res.After = pictureOf(e.before, from, to, -1, e.before.x), pictureOf(e.after, from, to, -1, e.after.x)
+}
+
+func quote(s string) string { return "“" + s + "”" }
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// pictureOf returns screen rows, without the empty ones at both ends. When a
+// column is given, a line below the cursor row marks it.
+func pictureOf(sn snapshot, from, to, want, got int) []string {
+	rows := sn.text()
+	for from < to && rows[from] == "" {
+		from++
+	}
+	for to > from && rows[to] == "" {
+		to--
+	}
+	var out []string
+	for y := from; y <= to; y++ {
+		out = append(out, rows[y])
+		if y == sn.y && got >= 0 {
+			out = append(out, strings.Repeat(" ", min(got, len(sn.cells[0])-1))+"^ cursor")
+		}
+		if (y == sn.y || from == to) && want >= 0 {
+			out = append(out, strings.Repeat(" ", min(want, len(sn.cells[0])-1))+"^ expected")
+		}
+	}
+	return out
+}
+
+func pictureIME(sn snapshot, wx, wy int) []string {
+	from, to := min(wy, sn.y), max(wy, sn.y)
+	rows := sn.text()
+	var out []string
+	for y := from; y <= to; y++ {
+		out = append(out, rows[y])
+		if y == wy {
+			out = append(out, strings.Repeat(" ", wx)+"^ you type here")
+		}
+		if y == sn.y {
+			x := min(sn.x, len(sn.cells[0])-1)
+			if mark := "^ input method window opens here"; x+len(mark) > len(sn.cells[0]) {
+				out = append(out, strings.Repeat(" ", max(0, x-len(mark)+1))+"input method window opens here ^")
+			} else {
+				out = append(out, strings.Repeat(" ", x)+mark)
+			}
+		}
+	}
+	return out
+}
+
+// Version of the JSON report. It changes only when a field changes meaning.
+const Schema = 1
+
+// Report is the --json output.
+type Report struct {
+	Schema   int            `json:"schema"`
+	Version  string         `json:"widecheck"`
+	Command  []string       `json:"command"`
+	Columns  int            `json:"columns"`
+	Rows     int            `json:"rows"`
+	Input    *Input         `json:"input,omitempty"`
+	Error    string         `json:"error,omitempty"` // why the program could not be tested
+	Screen   []string       `json:"screen,omitempty"`
+	Results  []Result       `json:"results"`
+	Summary  map[string]int `json:"summary"`
+	Duration float64        `json:"seconds"`
+}
+
+// Untestable returns the reason and the screen if the program cannot be tested.
+func Untestable(err error) (string, []string, bool) {
+	e, ok := err.(errUntestable)
+	return e.Why, e.Screen, ok
+}
+
+// DefaultStart is how long a program may take to be ready.
+const DefaultStart = 20 * time.Second

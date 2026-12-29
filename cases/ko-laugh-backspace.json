@@ -1,0 +1,8 @@
+{
+  "id": "ko-laugh-backspace",
+  "lang": "ko",
+  "check": "backspace",
+  "text": "ㅋㅋㅋㅋ",
+  "why": "Single Hangul letters are two columns wide as well.",
+  "bug": "https://github.com/ratatui/ratatui/issues/1396"
+}

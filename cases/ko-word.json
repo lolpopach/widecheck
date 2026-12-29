@@ -1,0 +1,8 @@
+{
+  "id": "ko-word",
+  "lang": "ko",
+  "check": "word",
+  "text": "테스트 실행",
+  "why": "Korean puts spaces between words, so Ctrl-W must work as it does in English.",
+  "bug": "https://github.com/anthropics/claude-code/issues/38354"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "ja-halfwidth-left",
+  "lang": "ja",
+  "check": "left",
+  "text": "ｶﾞｷﾞ",
+  "why": "Halfwidth katakana from bank and ticket systems. The voicing mark has its own column in some terminals only.",
+  "bug": "https://github.com/neovim/neovim/issues/34733",
+  "disputed": true
+}

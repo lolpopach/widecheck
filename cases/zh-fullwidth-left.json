@@ -1,0 +1,8 @@
+{
+  "id": "zh-fullwidth-left",
+  "lang": "zh",
+  "check": "left",
+  "text": "ＡＢＣ１２３",
+  "why": "Fullwidth letters and digits look like ASCII but take two columns.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/126"
+}

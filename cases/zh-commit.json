@@ -1,0 +1,8 @@
+{
+  "id": "zh-commit",
+  "lang": "zh",
+  "check": "commit",
+  "text": "请帮我看一下",
+  "why": "Pinyin input methods commit whole phrases.",
+  "bug": "https://github.com/vadimdemedes/ink/issues/759"
+}

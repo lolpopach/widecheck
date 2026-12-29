@@ -1,0 +1,8 @@
+{
+  "id": "ja-commit",
+  "lang": "ja",
+  "check": "commit",
+  "text": "よろしくお願いします",
+  "why": "Japanese input methods commit a whole converted phrase in one piece.",
+  "bug": "https://github.com/vadimdemedes/ink/issues/759"
+}

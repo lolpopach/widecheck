@@ -1,0 +1,8 @@
+{
+  "id": "ko-rewrite",
+  "lang": "ko",
+  "check": "rewrite",
+  "text": "한글",
+  "why": "Mobile SSH keyboards send ㅎ, then Backspace and 하 in one write, then Backspace and 한. Programs that handle one key per read lose syllables.",
+  "bug": "https://github.com/anthropics/claude-code/issues/41467"
+}

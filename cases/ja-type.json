@@ -1,0 +1,8 @@
+{
+  "id": "ja-type",
+  "lang": "ja",
+  "check": "type",
+  "text": "日本語で",
+  "why": "Kanji and hiragana in one word, all two columns wide.",
+  "bug": "https://github.com/charmbracelet/bubbles/issues/906"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "emoji-zwj-left",
+  "lang": "any",
+  "check": "left",
+  "text": "👩\u200d💻👩\u200d💻",
+  "why": "Joined emoji take two columns in newer terminals and four in others.",
+  "bug": "https://github.com/kovidgoyal/kitty/issues/8533",
+  "disputed": true
+}

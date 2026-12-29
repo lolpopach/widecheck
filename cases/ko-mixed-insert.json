@@ -1,0 +1,8 @@
+{
+  "id": "ko-mixed-insert",
+  "lang": "ko",
+  "check": "insert",
+  "text": "README를",
+  "why": "Korean attaches particles directly to English words, so one word mixes one and two columns.",
+  "bug": "https://github.com/peterh/liner/issues/42"
+}

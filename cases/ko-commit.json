@@ -1,0 +1,8 @@
+{
+  "id": "ko-commit",
+  "lang": "ko",
+  "check": "commit",
+  "text": "안녕하세요",
+  "why": "An input method can hand over a whole word at once. Programs that read one key per event keep only part of it.",
+  "bug": "https://github.com/vadimdemedes/ink/issues/759"
+}

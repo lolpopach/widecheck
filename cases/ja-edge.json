@@ -1,0 +1,8 @@
+{
+  "id": "ja-edge",
+  "lang": "ja",
+  "check": "edge",
+  "text": "吾輩は猫である。",
+  "why": "A long Japanese sentence has no spaces to wrap at.",
+  "bug": "https://github.com/earendil-works/pi/issues/1982"
+}

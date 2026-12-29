@@ -1,0 +1,8 @@
+{
+  "id": "zh-type",
+  "lang": "zh",
+  "check": "type",
+  "text": "你好世界",
+  "why": "The most common first test of any Chinese user.",
+  "bug": "https://github.com/micro-editor/micro/issues/3918"
+}

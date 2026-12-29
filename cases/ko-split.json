@@ -1,0 +1,8 @@
+{
+  "id": "ko-split",
+  "lang": "ko",
+  "check": "split",
+  "text": "확인했습니다",
+  "why": "One syllable is three bytes. Over SSH they can arrive in two reads.",
+  "bug": "https://github.com/anthropics/claude-code/issues/40396"
+}

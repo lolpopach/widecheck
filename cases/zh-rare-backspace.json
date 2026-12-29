@@ -1,0 +1,8 @@
+{
+  "id": "zh-rare-backspace",
+  "lang": "zh",
+  "check": "backspace",
+  "text": "𠮷野家",
+  "why": "The first character lies outside the 16-bit range. Programs that count UTF-16 units delete half of it.",
+  "bug": "https://github.com/vercel-labs/skills/issues/3184"
+}

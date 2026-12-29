@@ -1,0 +1,9 @@
+{
+  "id": "zh-edge-odd",
+  "lang": "zh",
+  "check": "edge",
+  "text": "人工智能的发展",
+  "lead": "z",
+  "why": "A long Chinese sentence has no spaces, and here it is shifted by one column.",
+  "bug": "https://github.com/SBoudrias/Inquirer.js/pull/2438"
+}

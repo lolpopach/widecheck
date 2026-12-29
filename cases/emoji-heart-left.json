@@ -1,0 +1,9 @@
+{
+  "id": "emoji-heart-left",
+  "lang": "any",
+  "check": "left",
+  "text": "❤\ufe0f❤\ufe0f",
+  "why": "A variation selector turns a one-column heart into a two-column emoji in newer terminals only.",
+  "bug": "https://github.com/mikaelmello/inquire/issues/359",
+  "disputed": true
+}

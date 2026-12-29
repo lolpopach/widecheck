@@ -1,0 +1,8 @@
+{
+  "id": "zh-left",
+  "lang": "zh",
+  "check": "left",
+  "text": "修改一下",
+  "why": "Left must cross two columns.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/126"
+}

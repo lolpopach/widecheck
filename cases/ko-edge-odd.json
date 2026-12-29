@@ -1,0 +1,9 @@
+{
+  "id": "ko-edge-odd",
+  "lang": "ko",
+  "check": "edge",
+  "text": "가나다라마바사",
+  "lead": "z",
+  "why": "The same, shifted by one column: a two-column syllable does not fit into the last column.",
+  "bug": "https://github.com/SBoudrias/Inquirer.js/pull/2438"
+}

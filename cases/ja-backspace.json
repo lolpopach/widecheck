@@ -1,0 +1,8 @@
+{
+  "id": "ja-backspace",
+  "lang": "ja",
+  "check": "backspace",
+  "text": "東京タワー",
+  "why": "Kanji, katakana and the long vowel mark.",
+  "bug": "https://github.com/AlecAivazis/survey/issues/272"
+}

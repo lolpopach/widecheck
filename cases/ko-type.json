@@ -1,0 +1,8 @@
+{
+  "id": "ko-type",
+  "lang": "ko",
+  "check": "type",
+  "text": "한국어를",
+  "why": "Every Hangul syllable takes two columns. A program that counts characters puts the cursor in the middle of the word.",
+  "bug": "https://github.com/charmbracelet/bubbles/issues/906"
+}
