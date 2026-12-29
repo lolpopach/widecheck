@@ -1,0 +1,7 @@
+package main
+import ("fmt";"os";"charm.land/bubbles/v2/textinput";tea "charm.land/bubbletea/v2")
+type m struct{ti textinput.Model}
+func (x m) Init() tea.Cmd{return textinput.Blink}
+func (x m) Update(msg tea.Msg)(tea.Model,tea.Cmd){ if k,ok:=msg.(tea.KeyPressMsg);ok&&k.String()=="ctrl+c"{return x,tea.Quit}; var c tea.Cmd; x.ti,c=x.ti.Update(msg);return x,c}
+func (x m) View() tea.View{ return tea.NewView(x.ti.View())}
+func main(){ t:=textinput.New(); t.Focus(); if _,e:=tea.NewProgram(m{t}).Run();e!=nil{fmt.Println(e);os.Exit(1)}}

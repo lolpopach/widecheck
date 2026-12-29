@@ -1,0 +1,3 @@
+package main
+import ("fmt";"github.com/peterh/liner")
+func main(){ l:=liner.NewLiner(); defer l.Close(); for { s,e:=l.Prompt("> "); if e!=nil{return}; fmt.Println("got:",s)}}

@@ -1,0 +1,3 @@
+package main
+import ("fmt";"github.com/chzyer/readline")
+func main(){ r,e:=readline.New("> "); if e!=nil{panic(e)}; defer r.Close(); for { s,e:=r.Readline(); if e!=nil{return}; fmt.Println("got:",s)}}

@@ -1,0 +1,5 @@
+bin/
+/widecheck
+/widecheck-*
+.work/
+.DS_Store

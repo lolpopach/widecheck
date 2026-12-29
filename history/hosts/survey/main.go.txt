@@ -1,0 +1,3 @@
+package main
+import ("fmt";"github.com/AlecAivazis/survey/v2")
+func main(){ var s string; if e:=survey.AskOne(&survey.Input{Message:"Name:"},&s);e!=nil{return}; fmt.Println("got:",s)}
