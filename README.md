@@ -6,7 +6,7 @@ English | [한국어](docs/README.ko.md) | [日本語](docs/README.ja.md) | [简
 
 **What it cannot see:** the syllable you are still composing is drawn by your system and your terminal, not by the program. No test without a real screen can check it. widecheck checks what the program is responsible for: finished text, and the position of the terminal cursor, which is where terminals open the input method window.
 
-![widecheck finds three problems in a small prompt program](docs/demo.svg)
+![widecheck finds two problems in a small prompt program](docs/demo.svg)
 
 <sub>A real run on a prompt built with survey 2.0.5. Its authors fixed these bugs in 2.0.7. Recorded with `go run ./cmd/demo`.</sub>
 
@@ -51,7 +51,7 @@ Typing character by character, whole words in one write, characters cut between 
 - A failure needs evidence of a mistake with widths or characters: the cursor stands at the number of characters, bytes or UTF-16 units, or between the two columns of a character; a character is cut; part of a deleted one stays; the text is printed twice; the program ends. Text that is complete but different (small letters, a placeholder, a suggestion) is a note, because the program may mean it.
 - A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model follows tmux and counts width by code point; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
 - Where terminals disagree about the width of a text (some emoji, half-width kana with voice marks, decomposed Hangul, [ambiguous characters](https://www.unicode.org/reports/tr11/)), a difference is a note, never a failure.
-- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 46 correct programs of unusual design; earlier versions blamed 31 of them.
+- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 47 correct programs of unusual design; earlier versions blamed 32 of them.
 - A program that answers too slowly is reported as not tested.
 
 ## Results

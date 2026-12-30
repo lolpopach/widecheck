@@ -206,7 +206,10 @@ func (s *session) prompts(sn snapshot, typed []string) (n int) {
 }
 
 // inside reports whether the cursor is between the two columns of a character.
-func inside(sn snapshot) bool { return sn.x < len(sn.cells[sn.y]) && sn.cells[sn.y][sn.x].W == 0 }
+// In the last column it is right: that is where terminals stop it.
+func inside(sn snapshot) bool {
+	return sn.x < len(sn.cells[sn.y])-1 && sn.cells[sn.y][sn.x].W == 0
+}
 
 // twice is how many characters too many must be on the screen before text
 // counts as shown twice: a program may mention a few of them elsewhere.

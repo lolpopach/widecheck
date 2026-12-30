@@ -23,7 +23,7 @@ import (
 
 const (
 	charW, lineH = 8.0, 18.0
-	cols         = 104
+	cols         = 108
 )
 
 var sgr = regexp.MustCompile(`\x1b\[([0-9;]*)m`)

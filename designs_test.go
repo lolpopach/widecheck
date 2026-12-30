@@ -160,6 +160,13 @@ var designs = map[string]design{
 		rows, cx, cy := layout(left, right, 60, true)
 		return "> " + strings.Join(rows, "\r\n  ") + at(cy, 2+cx)
 	}},
+	"cursor stays in a full row": {draw: func(left, right string) string {
+		rows, cx, cy := layout(left, right, 78, false)
+		if left != "" && cx == 0 && right == "" {
+			cx, cy, rows = 77, cy-1, rows[:len(rows)-1]
+		}
+		return "> " + strings.Join(rows, "\r\n  ") + at(cy, 2+cx)
+	}},
 	"counter": {draw: func(left, right string) string {
 		return fill("> "+left+right, 64) + fmt.Sprint(len([]rune(left+right)), " letters") + at(0, 2+cols(left))
 	}},
