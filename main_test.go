@@ -289,13 +289,14 @@ func TestNoFalseAlarms(t *testing.T) {
 	})
 }
 
-// Correct programs of unusual design. Eleven of them were once blamed.
+// Correct programs of unusual design. Twelve of them were once blamed.
 func TestUnusualDesigns(t *testing.T) {
 	for name := range designs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			code, rep, raw := widecheck(t, name, "--jobs=2", "--case=ko-type,ko-commit,ko-left,zh-fullwidth-left,ko-insert,ko-backspace,ko-delete,ko-word,ko-edge-odd,ja-edge")
-			if len(failing(rep)) > 0 || code != 0 && name != "centred" {
+			notes := slices.ContainsFunc(rep.Results, func(r check.Result) bool { return r.Status == check.Note && r.Check != "ime" })
+			if len(failing(rep)) > 0 || notes || code != 0 && name != "centred" {
 				t.Errorf("exit %d, %v, failing %v\n%s", code, rep.Summary, failing(rep), raw)
 			}
 			t.Log(rep.Summary)

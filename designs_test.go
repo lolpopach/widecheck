@@ -91,6 +91,11 @@ var designs = map[string]design{
 		c, rest := under(right)
 		return "\x1b[?25l> " + left + "\x1b[47;30m" + c + "\x1b[0m" + rest + at(0, 2+cols(left+c))
 	}},
+	"inverse caret": {draw: func(left, right string) string { // slow enough to see its cursor of the last step
+		time.Sleep(60 * time.Millisecond)
+		c, rest := under(right)
+		return "\x1b[?25l> " + left + "\x1b[7m" + c + "\x1b[0m" + rest + at(0, 3+cols(left))
+	}},
 	"coloured caret in a coloured box": {draw: func(left, right string) string {
 		c, rest := under(right)
 		return "\x1b[?25l \x1b[48;5;236m> " + left + "\x1b[48;5;250m" + c + "\x1b[48;5;236m" + fill(rest, 60) + "\x1b[0m" + at(0, 3+cols(left+c))

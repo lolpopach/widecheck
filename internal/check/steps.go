@@ -290,7 +290,9 @@ func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 			sameOK = st.same == 0 || s.restored(sn, out[st.same-1].snap, typed)
 			c = caretAt(sn, wx, o.y)
 			if control == nil {
-				return textOK, sameOK, c.matches(usual), c
+				// Beside its usual place, the cursor of the last step can look right for
+				// this one before the program has moved it.
+				return textOK, sameOK, c.matches(usual) && (usual.none() || c.exact() == usual.exact() || c.drawn), c
 			}
 			k := control[i]
 			return textOK || !k.textOK, sameOK || !k.sameOK, c.matches(k.caret), c

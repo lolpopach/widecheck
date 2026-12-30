@@ -50,7 +50,7 @@ Typing character by character, whole words in one write, characters cut between 
 - Every case first runs with plain ASCII letters in your program. What already fails there is reported as not tested.
 - A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model follows tmux and counts width by code point; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
 - Where terminals disagree about the width of a text (some emoji, half-width kana with voice marks, decomposed Hangul, [ambiguous characters](https://www.unicode.org/reports/tr11/)), a difference is a note, never a failure.
-- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 18 correct programs of unusual design; an earlier version blamed eleven of them.
+- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 19 correct programs of unusual design; earlier versions blamed twelve of them.
 - A program that answers too slowly is reported as not tested.
 
 ## Results
