@@ -16,7 +16,7 @@
 
     go install github.com/lolpopach/widecheck@latest
 
-リリースページから macOS・Linux 用の実行ファイルも入手できます。Windows 版はありません。
+macOS・Linux 用の実行ファイルは最初のリリース(v0.1.0)で公開します。**まだ公開していません。** Windows 版はありません。
 
 ## 使い方
 

@@ -14,7 +14,7 @@ English | [한국어](docs/README.ko.md) | [日本語](docs/README.ja.md) | [简
 
     go install github.com/lolpopach/widecheck@latest
 
-Or take a binary for macOS or Linux from the releases page, or build it (Go 1.26):
+Or build it (Go 1.26). Binaries for macOS and Linux and the tag `v0.1.0` below come with the first release, which **is not out yet**:
 
     git clone https://github.com/lolpopach/widecheck && cd widecheck
     go build . && go test ./...
