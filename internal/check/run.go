@@ -699,8 +699,8 @@ func (r *Runner) cause(s *session, c Case, m term.Model, steps []step, out []out
 		switch {
 		case !o.textOK && !half: // it may be right for the text that is shown
 			return ""
-		case i > 0 && s.boundary(st.text, g): // it was right before: a longer jump may be intended
-			return ""
+		case i > 0 && st.text == steps[i-1].text && (g < w) == (len(p) < len(steps[i-1].before)) && s.boundary(st.text, g):
+			return "" // an arrow key went further than one character: that may be intended
 		case g == utf8.RuneCountInString(p) && g != w:
 			return "The column is the number of characters. These characters take two columns each."
 		case g == len(utf16.Encode([]rune(p))) && g != w:
