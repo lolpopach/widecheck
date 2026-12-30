@@ -1,6 +1,6 @@
 # Popular programs
 
-Written by `go run ./cmd/survey apps` on macOS (arm64), 80x24. The versions are the newest releases on 2026-12-30, except tmux and node, which are the ones installed on that machine. Each program gets 34 cases and two checks of the place of the terminal cursor.
+Written by `go run ./cmd/survey apps` on macOS (arm64), 80x24. The versions are the newest releases on 2026-12-30, except tmux and node, which are the ones installed on that machine. Each program gets 36 checks: 34 cases and two for the place of the terminal cursor.
 
 Note: terminals disagree about the text, or the terminal cursor is one column beside the text cursor, or the problem did not happen again. Not tested: plain ASCII fails too, or the program lacks the feature. `docs/json.md` has the details.
 
@@ -8,7 +8,7 @@ Note: terminals disagree about the text, or the terminal cursor is one column be
 |---|---|---|---|---|---|---|
 | [atuin](https://github.com/atuinsh/atuin) | 18.29.0 | 27 | 0 | 5 | 4 |  |
 | [codex](https://github.com/openai/codex) | 0.180.0 | 33 | 0 | 3 | 0 |  |
-| [create-next-app](https://github.com/vercel/next.js) | 16.5.3 | 16 | 13 | 5 | 2 | zh-rare-backspace, ja-left, ko-left, zh-fullwidth-left, zh-left, ko-insert, ko-mixed-insert, zh-insert, ko-delete, ja-edge, ko-edge-odd, ko-edge, zh-edge-odd |
+| [create-next-app](https://github.com/vercel/next.js) | 16.5.3 | 16 | 13 | 5 | 2 | ja-rare-backspace, ja-left, ko-left, zh-fullwidth-left, zh-left, ko-insert, ko-mixed-insert, zh-insert, ko-delete, ja-edge, ko-edge-odd, ko-edge, zh-edge-odd |
 | [create-vite](https://github.com/vitejs/vite) | 9.4.2 | 23 | 1 | 5 | 7 | ime-window |
 | [crush](https://github.com/charmbracelet/crush) | 1.2.1 | 30 | 0 | 5 | 1 |  |
 | [fish](https://github.com/fish-shell/fish-shell) | 4.10.0 | 31 | 0 | 5 | 0 |  |

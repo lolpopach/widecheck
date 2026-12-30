@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,6 +61,32 @@ type session struct {
 	slowest  time.Duration // longest wait for a screen that then was right
 }
 
+var utf8Name = regexp.MustCompile(`(?i)utf-?8`)
+
+// utf8Locale reports whether programs with this environment expect UTF-8.
+func utf8Locale(env []string) bool {
+	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} { // the first one that is set counts
+		value := ""
+		for _, e := range env {
+			if v, ok := strings.CutPrefix(e, name+"="); ok {
+				value = v
+			}
+		}
+		if value != "" {
+			return utf8Name.MatchString(value)
+		}
+	}
+	return false
+}
+
+// fallbackLocale is one that exists without installing anything.
+func fallbackLocale(goos string) string {
+	if goos == "darwin" {
+		return "en_US.UTF-8"
+	}
+	return "C.UTF-8"
+}
+
 func start(app App, m term.Model) (*session, error) {
 	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, done: make(chan struct{}), keys: make(chan string, 4096)}
 	s.term.KeepCut = m == term.CodePoint
@@ -76,8 +104,8 @@ func start(app App, m term.Model) (*session, error) {
 		}
 	}
 	s.cmd.Env = append(s.cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor")
-	if !strings.Contains(strings.Join(s.cmd.Env, "\n"), "UTF-8") {
-		s.cmd.Env = append(s.cmd.Env, "LC_ALL=en_US.UTF-8")
+	if !utf8Locale(s.cmd.Env) {
+		s.cmd.Env = append(s.cmd.Env, "LC_ALL="+fallbackLocale(runtime.GOOS))
 	}
 	f, err := pty.StartWithSize(s.cmd, &pty.Winsize{Cols: uint16(app.Cols), Rows: uint16(app.Rows)})
 	if err != nil {

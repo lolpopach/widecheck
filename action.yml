@@ -5,7 +5,7 @@ inputs:
     description: The program to test, as you would type it in a shell
     required: true
   options:
-    description: "Options for widecheck, for example: --before i --lang ko,ja"
+    description: "Options for widecheck, for example: --before i --lang ko,ja. Split at spaces; quotes keep words together. Variables and $(...) are not expanded."
     default: ""
   working-directory:
     description: Where to run the program
@@ -26,5 +26,10 @@ runs:
         COMMAND: ${{ inputs.command }}
         OPTIONS: ${{ inputs.options }}
       run: |
-        declare -a options="($OPTIONS)"
+        # xargs splits at spaces and honors quotes, but expands and runs nothing
+        words=$(printf '%s' "$OPTIONS" | xargs -n 1 printf '%s\n')
+        options=()
+        while IFS= read -r word; do
+          if [ -n "$word" ]; then options+=("$word"); fi
+        done <<< "$words"
         "$RUNNER_TEMP/widecheck" "${options[@]}" -- sh -c "exec $COMMAND"

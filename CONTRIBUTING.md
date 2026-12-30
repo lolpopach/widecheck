@@ -17,7 +17,7 @@ A case is a small JSON file. Copy one, for example `cases/ko-type.json`:
 
 - `id` is the file name. `lang` is `ko`, `ja`, `zh` or `any`.
 - `check` is one of `type`, `commit`, `split`, `rewrite`, `paste`, `backspace`, `left`, `insert`, `delete`, `word`, `edge`. They are defined in `internal/check/steps.go`.
-- `text` is something a native speaker would really type. Keep it under 20 columns.
+- `text` is something people really type. Keep it under 20 columns.
 - `why` says in one or two sentences what goes wrong. `bug` links to a real report.
 - Add `"disputed": true` if terminals disagree about the width of the text. Problems with it are then notes, never failures.
 
@@ -35,7 +35,7 @@ Add `apps/NAME.json` with a pinned version, an install command and the command t
 
 Each program is installed into `.work/`, tested, and deleted. The largest folder was 518 MB and the package caches grew to 951 MB, so keep about 1.5 GB free for a full run (the sum of the two, not a measured peak). A full run takes about an hour for the programs or for the known bugs. Run it on a quiet machine.
 
-Before a failure is listed, run it three times with `--jobs 1`, open the raw output in `.work/raw` and check it by hand. One wrong accusation costs more than ten missed bugs.
+Before a failure is listed, run it three times with `--jobs 1`, open the raw output in `.work/raw` and look at the screen yourself. One wrong accusation costs more than ten missed bugs.
 
 ## Everything else
 

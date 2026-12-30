@@ -1,6 +1,6 @@
 {
-  "id": "zh-rare-backspace",
-  "lang": "zh",
+  "id": "ja-rare-backspace",
+  "lang": "ja",
   "check": "backspace",
   "text": "𠮷野家",
   "why": "The first character lies outside the 16-bit range. Programs that count UTF-16 units delete half of it.",

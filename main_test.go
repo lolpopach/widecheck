@@ -303,6 +303,47 @@ func TestSaysWhenItCannotTest(t *testing.T) {
 	}
 }
 
+// A suggested command must survive being copied into a shell.
+func TestSuggestions(t *testing.T) {
+	args := []string{"sh", "-c", `echo "it's $HOME"; sleep 1`, "", "a=b", "한 글", "./x", "~", "*"}
+	out, err := exec.Command("sh", "-c", "set -- "+shell(args)+`; for a in "$@"; do printf '%s\0' "$a"; done`).Output()
+	if got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"); err != nil || !slices.Equal(got, args) {
+		t.Errorf("%v: %q became %q", err, args, got)
+	}
+	var b bytes.Buffer
+	p := &printer{w: &b}
+	p.untestable("the program ended by itself (exit status 1)", nil, args)
+	if strings.Contains(b.String(), "--before") || strings.Contains(b.String(), "screen") {
+		t.Error(b.String())
+	}
+	b.Reset()
+	p.untestable("the program drew nothing within 20s", []string{"menu"}, args)
+	if !strings.Contains(b.String(), "--before 'i' -- "+shell(args)+"\n") || !strings.Contains(b.String(), "screen │menu") {
+		t.Error(b.String())
+	}
+}
+
+// The header, the rows, the summary and --list must agree.
+func TestCounts(t *testing.T) {
+	t.Parallel()
+	var list, out, errs bytes.Buffer
+	run([]string{"--list", "--lang=ja"}, &list, &errs)
+	run([]string{"--lang=ja", "--", os.Args[0], "fake", "good"}, &out, &errs)
+	n := strings.Count(list.String(), "\n")
+	rows := 0
+	for _, l := range strings.Split(out.String(), "\n") {
+		if len(l) > 4 && slices.Contains([]string{"ok  ", "FAIL", "note", "-   "}, l[:4]) {
+			rows++
+		}
+	}
+	if rows != n || !strings.Contains(out.String(), fmt.Sprintf(" %d checks.", n)) {
+		t.Errorf("%d listed, %d rows\n%s", n, rows, out.String())
+	}
+	if count(1, "note") != "1 note" || count(2, "note") != "2 notes" {
+		t.Error("plural")
+	}
+}
+
 func TestHostileOutput(t *testing.T) {
 	t.Parallel()
 	var out, errs bytes.Buffer
@@ -326,10 +367,12 @@ func TestTextOutput(t *testing.T) {
 	t.Parallel()
 	var out, errs bytes.Buffer
 	raw := t.TempDir()
-	if code := run([]string{"--case=ko-type", "--save-raw", raw, "--", os.Args[0], "fake", "chars"}, &out, &errs); code != 1 {
+	if code := run([]string{"--case=ko-type,ja-type", "--save-raw", raw, "--", os.Args[0], "fake", "chars"}, &out, &errs); code != 1 {
 		t.Fatal(code, errs.String())
 	}
-	for _, want := range []string{"FAIL  ko-type", "^ cursor", "^ expected", "Likely cause: The column is the number of characters", "1 failed"} {
+	for _, want := range []string{"FAIL  ko-type", "^ cursor", "^ expected", "Likely cause: The column is the number of characters", " 4 checks.",
+		"FAIL  ko-type              한국어를  the cursor is in the wrong column; likely the same cause as ja-type\n",
+		"2 failures share one likely cause, a guess from the numbers:\n  The column is", "Measure the display width", "2 failed, 0 notes, "} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}
@@ -355,6 +398,8 @@ func TestArguments(t *testing.T) {
 		{"--version", 0, version},
 		{"--list --lang ja", 0, "ja-type"},
 		{"--lang xx --list", 2, `unknown language "xx"`},
+		{"--case ime-window --list", 0, "ime-window-menu"},
+		{"--lang ime-window --list", 2, "unknown language"},
 		{"--case nope --list", 2, `unknown case "nope"`},
 		{"--size 5x5 -- cat", 2, "--size"},
 		{"--start -1 -- cat", 2, "--start"},

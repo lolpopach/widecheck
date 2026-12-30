@@ -226,8 +226,15 @@ func (r *Runner) measure() error {
 	return nil
 }
 
-const imeWhy = "Terminals open the input method window and draw the unfinished syllable at the terminal cursor. A program that draws its own cursor must still move the real one there, even if it is hidden."
-const imeBug = "https://github.com/anthropics/claude-code/issues/19207"
+// Cursor lists the two checks that are not case files and always run.
+var Cursor = []Case{
+	{ID: "ime-window", Lang: "any", Check: "ime", Text: "abcd", Why: "Terminals open the input method window and draw the unfinished syllable at the terminal cursor. A program that draws its own cursor must still move the real one there, even if it is hidden.", Bug: "https://github.com/anthropics/claude-code/issues/19207"},
+	{ID: "ime-window-menu", Lang: "any", Check: "ime", Text: "/", Why: "The same while a menu is open: many chat programs open one when / is typed.", Bug: "https://github.com/earendil-works/pi/pull/5283"},
+}
+
+func passed(c Case) Result {
+	return Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Pass, Why: c.Why, Bug: c.Bug}
+}
 
 func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, error) {
 	s, err := r.open(m)
@@ -260,8 +267,7 @@ func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, er
 		in.Cursor = "terminal"
 	}
 
-	idle := Result{ID: "ime-window", Lang: "any", Check: "ime", Text: join(u), Status: Pass, Why: imeWhy, Bug: imeBug}
-	menu := Result{ID: "ime-window-menu", Lang: "any", Check: "ime", Text: "/", Status: Pass, Why: "The same while a menu is open: many chat programs open one when / is typed.", Bug: "https://github.com/earendil-works/pi/pull/5283"}
+	idle, menu := passed(Cursor[0]), passed(Cursor[1])
 	ime := func(res *Result, before, sn snapshot, wx, wy int, did string) {
 		res.Did = did
 		if sn.y == wy && sn.x == wx {
@@ -420,7 +426,9 @@ func (r *Runner) judge(c Case) Result {
 	}
 	again := r.once(c, term.CodePoint, confirm)
 	if why, slow := r.slow(c); slow {
-		return Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Skip, Remark: why, Why: c.Why, Bug: c.Bug}
+		res = passed(c)
+		res.Status, res.Remark = Skip, why
+		return res
 	}
 	if again.Status != Fail || again.step != res.step || again.Problem != res.Problem || again.Got != res.Got {
 		res.Status, res.Remark, res.Cause = Note, notAgain, ""
@@ -438,7 +446,7 @@ const disagree = "Terminals disagree here, so this is not counted as a failure."
 
 // once runs a case in one fresh process.
 func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
-	res := Result{ID: c.ID, Lang: c.Lang, Check: c.Check, Text: c.Text, Status: Pass, Why: c.Why, Bug: c.Bug}
+	res := passed(c)
 	skip := func(why string) Result {
 		res.Status, res.Remark = Skip, why
 		return res

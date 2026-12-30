@@ -23,7 +23,7 @@ There is no Windows version.
 
 ## Use
 
-Put your command after `--`. widecheck starts it, finds the text input by typing a few letters, and runs 34 cases. It never presses Enter.
+Put your command after `--`. widecheck starts it, finds the text input by typing a few letters, and runs 36 checks: 34 cases and two checks of the terminal cursor. It never presses Enter. A run usually takes about a minute, longer if many checks fail; results appear as they finish.
 
     widecheck -- ./my-app
 
@@ -41,7 +41,7 @@ In CI, `--json` prints a [documented report](docs/json.md). Exit status 1 means 
 
 ## What it checks
 
-Typing character by character, whole words in one write, characters cut between two reads, rewriting a syllable as phone keyboards do, paste, Backspace, Left, inserting, Delete, Ctrl-W, wrapping at the right edge and deleting back over it, and the place of the terminal cursor, also while a menu is open. Each [case](cases) is a small file with text a native speaker would type and a link to a real bug.
+Typing character by character, whole words in one write, characters cut between two reads, rewriting a syllable as phone keyboards do, paste, Backspace, Left, inserting, Delete, Ctrl-W, wrapping at the right edge and deleting back over it, and the place of the terminal cursor, also while a menu is open. Each [case](cases) is a small file with text people really type and a link to a real bug.
 
 ## How it avoids wrong accusations
 
@@ -54,7 +54,7 @@ Typing character by character, whole words in one write, characters cut between 
 
 Newest releases on 2026-12-30 (tmux and node: the versions on that Mac), macOS, one command: `go run ./cmd/survey apps`. The full table is in [docs/apps.md](docs/apps.md).
 
-No failures in 18 of 21: atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. The other three:
+No failures in 18 of 21: atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. In seven of them one to four checks could not be tested (four in atuin, for example); the table counts them. The other three:
 
 | Program | What breaks |
 |---|---|
@@ -64,7 +64,7 @@ No failures in 18 of 21: atuin, codex, crush, fish, gemini-cli, gum, helix, ipyt
 
 Each was confirmed in three more runs, by replaying the raw output in xterm.js, in the source code, and by a separate script that does not use widecheck.
 
-Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Five of the fixed versions still fail other checks; I looked at the replayed screen of each and they are real too ([full table](docs/history.md), `go run ./cmd/survey history`).
+Does it find real bugs? 14 known, fixed bugs were listed before the checks were written. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Five of the fixed versions still fail other checks; those failures are visible in xterm.js too ([full table](docs/history.md), `go run ./cmd/survey history`).
 
 | Program | Bug | Found |
 |---|---|---|
@@ -83,7 +83,7 @@ Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs.
 | readline (chzyer), before #145 | [wrong number of rows](https://github.com/chzyer/readline/pull/145) | **no**, it reports another bug that both versions have |
 | gemini-cli 0.19.4 | [word movement jumped over a sentence](https://github.com/google-gemini/gemini-cli/pull/14475) | **no**, word movement with arrows is not checked |
 
-Some entries were adjusted and some rules changed along the way, so this is evidence, not a score. [What changed and why](docs/history-notes.md).
+The list was adjusted once and some rules changed along the way, so this is evidence, not a score. [What changed and why](docs/history-notes.md).
 
 ## Limits
 
@@ -91,14 +91,14 @@ Some entries were adjusted and some rules changed along the way, so this is evid
 - It needs one visible text input that echoes what is typed.
 - It assumes a UTF-8 locale and tells programs that the terminal is `xterm-256color`.
 - "Likely cause" is a guess from the numbers.
-- A pass means that these 34 cases passed in these two models, not that every terminal is fine.
+- A pass means that these 36 checks passed in these two models, not that every terminal is fine.
 
 ## Compared with
 
-- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It types the same kind of input, for more languages and with many more texts, and checks whether the program received the right text. It does not look at the cursor or the columns. I ran its Korean, Japanese and Chinese texts on 9 of the 10 old versions above. On 8 it reported that all text came back correct. That is true for the texts it types; it does not check the cursor or the screen. On Textual it could not finish; micro was not run ([details](docs/history-notes.md#imetape)). Use both.
+- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It checks that the program received the right text, for more languages and with many more texts. widecheck checks that the screen and the cursor are right. Use both.
 - [ucs-detect](https://github.com/jquast/ucs-detect) and [terminfo.dev](https://terminfo.dev) test terminals. widecheck tests the programs inside them.
-- [tui-test](https://github.com/microsoft/tui-test) and similar libraries let you write your own terminal tests. They have no cases for these languages.
+- [tui-test](https://github.com/microsoft/tui-test) and [tuitest](https://pkg.go.dev/github.com/Gaurav-Gosain/tuitest) run a program in a terminal and let you write your own tests for its screen. [teatest](https://pkg.go.dev/github.com/charmbracelet/x/exp/teatest) tests Bubble Tea models from Go code. With all three, you decide what to type and what is right; widecheck brings both for these languages.
 
 ## About
 
-Built with AI help (Claude), checked by comparing its terminal with xterm.js on 144 recorded sessions. It opens no network connection and collects nothing. Four Go libraries, for pseudo-terminals, Unicode and system calls. [Adding a case](CONTRIBUTING.md) is one small file. MIT license.
+Code, tests and texts were written with Claude, an AI. Every failure in the first table above was also confirmed in the raw output, in xterm.js and in the program's source. The built-in terminal is compared with xterm.js on 144 recorded sessions. It opens no network connection and collects nothing. Four Go libraries, for pseudo-terminals, Unicode and system calls. [Adding a case](CONTRIBUTING.md) is one small file. MIT license.

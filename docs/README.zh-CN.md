@@ -20,7 +20,7 @@
 
 ## 用法
 
-在 `--` 后面写上你平时用的命令。widecheck 会启动程序，输入几个字母来找到输入框，然后运行 34 项检查。它从不按 Enter。
+在 `--` 后面写上你平时用的命令。widecheck 会启动程序，输入几个字母来找到输入框，然后运行 36 项检查（34 项输入检查和 2 项终端光标位置检查）。它从不按 Enter。运行一次通常需要一分钟左右（失败较多时会更久），结果会随时显示。
 
     widecheck -- ./my-app
 
@@ -45,7 +45,7 @@
 
 截至 2026-12-30 的最新版本（tmux 和 node 为该 Mac 上已安装的版本），macOS。完整表格见 [apps.md](apps.md)。
 
-21 个程序中有 18 个没有失败：atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其余三个：
+21 个程序中有 18 个没有失败：atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其中 7 个有 1 到 4 项无法检查（例如 atuin 有 4 项）。其余三个：
 
 | 程序 | 出错的地方 |
 |---|---|
@@ -55,13 +55,13 @@
 
 每一项都另外运行了三次，用 xterm.js 重放了原始输出，阅读了源代码，并用不依赖 widecheck 的脚本再次确认。
 
-在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。在旧版本中找到了 10 个，漏掉了 4 个。 另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
+在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。其中 10 个只在旧版本中被发现，在修复后的版本中不再出现；漏掉了 4 个。有 5 个修复后的版本在其他检查中仍然失败，用 xterm.js 重放也能看到。这份列表调整过一次，规则也在过程中改过，所以它是证据，不是评分。另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
 
 ## 局限
 
 - 它只看屏幕。按下 Enter 之后才出现的问题找不到。
 - 程序必须有一个能直接显示所输入文字的输入框。
 - “Likely cause” 是根据数字做出的猜测。
-- 通过只表示这 34 项通过，不代表在所有终端里都没有问题。
+- 通过只表示这 36 项通过，不代表在所有终端里都没有问题。
 
-与同类工具的比较见[英文 README](../README.md#compared-with)。本项目在 AI（Claude）的帮助下完成。它不连接网络，也不收集任何数据。添加一项检查只需要[一个小文件](../CONTRIBUTING.md)。MIT 许可证。
+与同类工具的比较见[英文 README](../README.md#compared-with)。代码、测试和文字由 AI（Claude）编写。上表中的每个失败都在原始输出、xterm.js 和该程序的源代码中得到确认。它不连接网络，也不收集任何数据。添加一项检查只需要[一个小文件](../CONTRIBUTING.md)。MIT 许可证。

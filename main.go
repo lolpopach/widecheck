@@ -34,7 +34,8 @@ shows where the cursor, the columns or the characters go wrong.
 
   widecheck [options] -- your-program [arguments]
 
-It never presses Enter. Exit status: 0 no failures, 1 failures, 2 could not test.
+It never presses Enter. A full run usually takes about a minute; results appear
+as they finish. Exit status: 0 no failures, 1 failures, 2 could not test.
 
 When the text input is not on the first screen:
   --before KEYS     press these keys first, for example '\x05' for Ctrl-E, '\r', 'i'
@@ -43,7 +44,8 @@ When the text input is not on the first screen:
 
 What to test:
   --lang ko,ja      only these languages
-  --case ID,ID      only these cases; see --list
+  --case ID,ID      only these cases; see --list. The two checks of the
+                    terminal cursor, ime-window and ime-window-menu, always run
   --cases DIR       also use the case files in DIR
   --list            show the cases and exit
 
@@ -98,7 +100,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return bad("%v", err)
 	}
 	if *list {
-		for _, c := range cases {
+		for _, c := range append(check.Cursor, cases...) {
 			fmt.Fprintf(stdout, "%-20s %-10s %s\n", c.ID, c.Check, c.Text)
 		}
 		return 0
@@ -133,7 +135,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	begin := time.Now()
 	rep := check.Report{Schema: check.Schema, Version: version, Command: command, Columns: cols, Rows: rows, Results: []check.Result{},
 		Summary: map[string]int{check.Pass: 0, check.Fail: 0, check.Note: 0, check.Skip: 0}}
-	out := printer{w: stdout, color: useColor(stdout), verbose: *verbose, quiet: *asJSON}
+	out := &printer{w: stdout, color: useColor(stdout), verbose: *verbose, quiet: *asJSON, sample: map[string]string{}, shared: map[string]int{}}
 	add := func(res check.Result) {
 		rep.Results = append(rep.Results, res)
 		rep.Summary[res.Status]++
@@ -154,7 +156,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	rep.Input = &in
-	out.header(in, cols, rows, len(cases))
+	out.header(in, cols, rows, len(first)+len(cases))
 	for _, res := range first {
 		add(res)
 	}
@@ -165,10 +167,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	} else {
 		out.summary(rep)
 	}
+	judged := rep.Results
+	if len(cases) > 0 {
+		judged = judged[len(first):]
+	}
 	switch {
 	case rep.Summary[check.Fail] > 0:
 		return 1
-	case !slices.ContainsFunc(rep.Results[len(first):], func(r check.Result) bool { return r.Status != check.Skip }):
+	case !slices.ContainsFunc(judged, func(r check.Result) bool { return r.Status != check.Skip }):
 		return 2 // no case could be judged
 	}
 	return 0
@@ -207,7 +213,16 @@ func choose(all []check.Case, lang, ids string) ([]check.Case, error) {
 	if err := pick(lang, func(c check.Case) string { return c.Lang }, "language"); err != nil {
 		return nil, err
 	}
-	return all, pick(ids, func(c check.Case) string { return c.ID }, "case")
+	if ids == "" {
+		return all, nil
+	}
+	rest := slices.DeleteFunc(strings.Split(ids, ","), func(id string) bool {
+		return slices.ContainsFunc(check.Cursor, func(c check.Case) bool { return c.ID == id })
+	})
+	if len(rest) == 0 { // only the checks that always run
+		return nil, nil
+	}
+	return all, pick(strings.Join(rest, ","), func(c check.Case) string { return c.ID }, "case")
 }
 
 func tracer(dir string, stderr io.Writer) func(string, []byte) {

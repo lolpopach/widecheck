@@ -10,7 +10,7 @@
 | `columns`, `rows` | size of the terminal |
 | `input` | where the text input was found: `row` and `column` start at 1; `cursor` is `terminal`, `drawn` (the program draws its own) or `none` |
 | `error`, `screen` | only when the program could not be tested: the reason, and the rows that were on the screen |
-| `results` | one object for each check, see below |
+| `results` | one object for each check, see below: first `ime-window` and `ime-window-menu` (the place of the terminal cursor; they always run), then the cases |
 | `summary` | how many results have each status |
 | `seconds` | how long the run took |
 
