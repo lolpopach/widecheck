@@ -404,9 +404,9 @@ func (r *Runner) Run(cases []Case, emit func(Result)) {
 	}
 }
 
-// judge reports a failure only if the same step fails in the same way in three
-// fresh processes and in both terminal models, while plain ASCII, typed in
-// between, is quick and right.
+// judge reports a failure only if the same step fails in the same way in a
+// second fresh process, the case also fails in a third one with the other
+// terminal model, and plain ASCII, typed in between, is quick and right.
 func (r *Runner) judge(c Case) Result {
 	res := r.once(c, term.CodePoint, patience)
 	if res.Status == Pass && c.Disputed {

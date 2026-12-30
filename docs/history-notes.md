@@ -12,3 +12,23 @@ Some things changed after the list was written. They matter when you judge the r
 So this list is evidence that widecheck finds bugs of this kind. It is not an unbiased estimate of how many it finds.
 
 Programs that are libraries are tested through a very small program around them. Its source is in `history/hosts/`.
+
+## Fixed versions that still fail
+
+Five fixed versions fail other checks. Each was replayed in xterm.js 6.0.0 and is visible there: pi 0.47.0 ends on a long line (fixed later, in 0.58.0), Textual 0.39.0 loses characters whose bytes arrive in two reads, liner prints the prompt again after wide text passes the edge, readline moves half a character with Left, gemini-cli 0.21.0 leaves the terminal cursor at the bottom of the screen. These are old versions. This says nothing about the current ones.
+
+## imetape
+
+[imetape](https://github.com/phamviet86/public-imetape), commit 036b406, all its Korean, Japanese and Chinese texts, on the old versions that widecheck caught:
+
+    imetape run --family korean --family japanese --family chinese --stable 0.6 --timeout 1.5 … -- program
+
+The text was read from the screen (`--screen-regex … --submit none`) or, where the test program prints the answer, from its output (`--expect-regex`).
+
+| Old version | Result of imetape |
+|---|---|
+| bubbles textinput, inquire, Inquirer.js, pi editor, pi input (both), liner, survey | all text came back correct |
+| Textual | partly untested: the program stopped reading its input |
+| micro | not run: its input needs a key press first |
+
+These answers are right. imetape asks whether the program received the right text, widecheck asks whether the screen is right.

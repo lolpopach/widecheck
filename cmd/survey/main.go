@@ -345,7 +345,7 @@ func historyTable(w io.Writer, jobs []*job) {
 }
 
 func appTable(w io.Writer, jobs []*job) {
-	fmt.Fprint(w, "# Popular programs\n\nWritten by `go run ./cmd/survey apps` on macOS (arm64), 80x24. Newest releases on 2026-12-30.\n\n")
+	fmt.Fprint(w, "# Popular programs\n\nWritten by `go run ./cmd/survey apps` on macOS (arm64), 80x24. The versions are the newest releases on 2026-12-30, except tmux and node, which are the ones installed on that machine. Each program gets 34 cases and two checks of the place of the terminal cursor.\n\nNote: terminals disagree about the text, or the terminal cursor is one column beside the text cursor. Not tested: plain ASCII fails too, or the program lacks the feature. `docs/json.md` has the details.\n\n")
 	fmt.Fprint(w, "| Program | Version | Passed | Failed | Notes | Not tested | Failing checks |\n|---|---|---|---|---|---|---|\n")
 	for _, j := range jobs {
 		if j.err != nil {

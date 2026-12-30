@@ -19,6 +19,6 @@ A bug is caught when a check fails on the old version and not on the fixed one.
 | AlecAivazis/survey | [Backspace and arrows moved one column over a wide character.](https://github.com/AlecAivazis/survey/issues/272) | 2.0.5 | 2.0.7 | yes | ko-rewrite, ja-backspace, ko-backspace, ko-laugh-backspace and 9 more |
 | chzyer/readline | [The number of rows was wrong with a wide character at the end of a line.](https://github.com/chzyer/readline/pull/145) | f6d7a1f6fbf3 | 2972be24d48e | no | (the fixed version still fails: ja-left, ko-left, zh-fullwidth-left, zh-left, ko-insert, ko-mixed-insert, zh-insert, ko-delete, ko-word, ja-edge) |
 | micro command bar | [Wide characters were drawn as @.](https://github.com/micro-editor/micro/pull/3919) | 2.0.14 | 2.0.15 | yes | ja-type, ko-type, zh-type, ja-commit and 20 more |
-| gemini-cli word movement | [Option+Left jumped over a whole Chinese sentence.](https://github.com/google-gemini/gemini-cli/pull/14475) | 0.19.4 | 0.21.0 | could not run | |
+| gemini-cli word movement | [Option+Left jumped over a whole Chinese sentence.](https://github.com/google-gemini/gemini-cli/pull/14475) | 0.19.4 | 0.21.0 | no | (the fixed version still fails: ime-window) |
 
 Caught: 10 of 14.

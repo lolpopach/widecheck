@@ -305,8 +305,17 @@ func TestSaysWhenItCannotTest(t *testing.T) {
 
 func TestHostileOutput(t *testing.T) {
 	t.Parallel()
-	_, _, raw := widecheck(t, "hostile", "--case=ko-type,ko-paste")
-	for _, r := range raw {
+	var out, errs bytes.Buffer
+	run([]string{"--verbose", "--case=ko-type,ko-paste", "--", os.Args[0], "fake", "hostile"}, &out, &errs)
+	_, rep, _ := widecheck(t, "hostile", "--case=ko-type,ko-paste")
+	all := out.String() + strings.Join(rep.Screen, "\n")
+	for _, r := range rep.Results { // decoded: in JSON text control characters are escaped
+		all += r.Got + strings.Join(append(r.Before, r.After...), "\n")
+	}
+	if !strings.Contains(all, "dddd") {
+		t.Fatalf("the screen is missing:\n%s", all)
+	}
+	for _, r := range all {
 		if r < 0x20 && r != '\n' || r >= 0x7f && r < 0xa0 {
 			t.Fatalf("control character %U from the program reached the report", r)
 		}

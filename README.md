@@ -14,7 +14,12 @@ English | [한국어](docs/README.ko.md) | [日本語](docs/README.ja.md) | [简
 
     go install github.com/lolpopach/widecheck@latest
 
-Or take a binary for macOS or Linux from the releases page. There is no Windows version.
+Or take a binary for macOS or Linux from the releases page, or build it (Go 1.26):
+
+    git clone https://github.com/lolpopach/widecheck && cd widecheck
+    go build . && go test ./...
+
+There is no Windows version.
 
 ## Use
 
@@ -41,19 +46,42 @@ Typing character by character, whole words in one write, characters cut between 
 ## How it avoids wrong accusations
 
 - Every case first runs with plain ASCII letters in your program. What already fails there is reported as not tested.
-- A failure must happen in three fresh processes and in two terminal models: one counts width by code point and keeps half-erased characters, as tmux does, the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
+- A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model counts width by code point and keeps half-erased characters, as tmux does; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
 - Where terminals disagree about the width of a text (some emoji, half-width kana with voice marks, decomposed Hangul, [ambiguous characters](https://www.unicode.org/reports/tr11/)), a difference is a note, never a failure.
 - A program that answers too slowly is reported as not tested.
 
 ## Results
 
-Newest releases on 2026-12-30, macOS, one command: `go run ./cmd/survey apps`. The full table is in [docs/apps.md](docs/apps.md).
+Newest releases on 2026-12-30 (tmux and node: the versions on that Mac), macOS, one command: `go run ./cmd/survey apps`. The full table is in [docs/apps.md](docs/apps.md).
 
-APPS_TABLE
+No failures in 18 of 21: atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. The other three:
 
-Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs. HISTORY_SENTENCE
+| Program | What breaks |
+|---|---|
+| create-next-app 16.5.3 | Three problems in its prompt library, prompts 2.4.2. Left moves the cursor one column over characters that take two. Typing after 𠮷 or an emoji cuts that character in half. When wide text passes the right edge, every key prints the prompt again ([reported in 2022](https://github.com/terkelg/prompts/issues/373)). |
+| create-vite 9.4.2 | Its prompt library, clack, leaves the hidden terminal cursor two rows below the text, so an input method window would open there. |
+| fzf 0.77.0 | It closes if the bytes of one character arrive in two reads. This needs a gap inside the character (0.5 ms was enough), so you would hardly see it on a local terminal. |
 
-HISTORY_TABLE
+Each was confirmed in three separate runs, in the raw output replayed in xterm.js, and in the source code.
+
+Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Five of the fixed versions still fail other checks; I looked at each of those on the screen and they are real too ([full table](docs/history.md), `go run ./cmd/survey history`).
+
+| Program | Bug | Found |
+|---|---|---|
+| bubbles textinput 2.2.1 | [cursor column counted characters](https://github.com/charmbracelet/bubbles/pull/1087) | yes |
+| inquire 0.7.5 | [wrong cursor position](https://github.com/mikaelmello/inquire/blob/main/CHANGELOG.md) | yes |
+| Inquirer.js 12.1.0 | [rows counted from the string length](https://github.com/SBoudrias/Inquirer.js/pull/2438) | yes |
+| pi editor 0.79.0 | [terminal cursor lost while a menu is open](https://github.com/earendil-works/pi/pull/5283) | yes |
+| pi input 0.57.1 | [program ends on a long line](https://github.com/earendil-works/pi/issues/1982) | yes |
+| pi input 0.46.0 | [terminal cursor not at the text](https://github.com/earendil-works/pi/pull/719) | yes |
+| Textual 0.38.1 | [terminal cursor not at the text](https://github.com/Textualize/textual/pull/3408) | yes |
+| liner, before #43 | [wide characters counted as one column](https://github.com/peterh/liner/issues/42) | yes |
+| survey 2.0.5 | [Backspace and arrows off by one column](https://github.com/AlecAivazis/survey/issues/272) | yes |
+| micro 2.0.14 | [wide characters drawn as `@`](https://github.com/micro-editor/micro/pull/3919) | yes |
+| bubbles textarea 2.2.1 | [Delete removed part of a joined character](https://github.com/charmbracelet/bubbles/pull/1067) | **no**, terminals disagree about such text |
+| Bubble Tea 2.0.5 | [renderer could loop forever](https://github.com/charmbracelet/ultraviolet/pull/109) | **no**, never triggered |
+| readline (chzyer), before #145 | [wrong number of rows](https://github.com/chzyer/readline/pull/145) | **no**, it reports another bug that both versions have |
+| gemini-cli 0.19.4 | [word movement jumped over a sentence](https://github.com/google-gemini/gemini-cli/pull/14475) | **no**, word movement with arrows is not checked |
 
 The list was adjusted once and some rules changed along the way, so this is evidence, not a score. [What changed and why](docs/history-notes.md).
 
@@ -67,7 +95,7 @@ The list was adjusted once and some rules changed along the way, so this is evid
 
 ## Compared with
 
-- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It types the same kind of input, for more languages and with many more texts, and checks whether the program received the right text. It does not look at the cursor or the columns. IMETAPE_SENTENCE Use both.
+- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It types the same kind of input, for more languages and with many more texts, and checks whether the program received the right text. It does not look at the cursor or the columns. I ran its Korean, Japanese and Chinese texts on 9 of the 10 old versions above. On 8 it reported that all text came back correct, which is true: the text was right and the screen was wrong. On Textual it could not finish; micro was not run ([details](docs/history-notes.md#imetape)). Use both.
 - [ucs-detect](https://github.com/jquast/ucs-detect) and [terminfo.dev](https://terminfo.dev) test terminals. widecheck tests the programs inside them.
 - [tui-test](https://github.com/microsoft/tui-test) and similar libraries let you write your own terminal tests. They have no cases for these languages.
 
