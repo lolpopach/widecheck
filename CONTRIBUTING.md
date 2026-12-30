@@ -33,7 +33,7 @@ Add `apps/NAME.json` with a pinned version, an install command and the command t
 
     go run ./cmd/survey -only NAME apps
 
-Each program is installed into `.work/`, tested, and deleted. The largest folder was 518 MB and the package caches grew to 951 MB, so keep about 1.5 GB free for a full run. A full run takes about an hour for the programs or for the known bugs. Run it on a quiet machine.
+Each program is installed into `.work/`, tested, and deleted. The largest folder was 518 MB and the package caches grew to 951 MB, so keep about 1.5 GB free for a full run (the sum of the two, not a measured peak). A full run takes about an hour for the programs or for the known bugs. Run it on a quiet machine.
 
 Before a failure is listed, run it three times with `--jobs 1`, open the raw output in `.work/raw` and check it by hand. One wrong accusation costs more than ten missed bugs.
 

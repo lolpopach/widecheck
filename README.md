@@ -62,9 +62,9 @@ No failures in 18 of 21: atuin, codex, crush, fish, gemini-cli, gum, helix, ipyt
 | create-vite 9.4.2 | Its prompt library, clack, leaves the hidden terminal cursor two rows below the text, so an input method window would open there. |
 | fzf 0.77.0 | It closes if the bytes of one character arrive in two reads. This needs a gap inside the character (0.5 ms was enough), so you would hardly see it on a local terminal. |
 
-Each was confirmed in three separate runs, in the raw output replayed in xterm.js, and in the source code.
+Each was confirmed in three more runs, by replaying the raw output in xterm.js, in the source code, and by a separate script that does not use widecheck.
 
-Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Five of the fixed versions still fail other checks; I looked at each of those on the screen and they are real too ([full table](docs/history.md), `go run ./cmd/survey history`).
+Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Five of the fixed versions still fail other checks; I looked at the replayed screen of each and they are real too ([full table](docs/history.md), `go run ./cmd/survey history`).
 
 | Program | Bug | Found |
 |---|---|---|
@@ -83,7 +83,7 @@ Does it find real bugs? Before writing the checks I listed 14 known, fixed bugs.
 | readline (chzyer), before #145 | [wrong number of rows](https://github.com/chzyer/readline/pull/145) | **no**, it reports another bug that both versions have |
 | gemini-cli 0.19.4 | [word movement jumped over a sentence](https://github.com/google-gemini/gemini-cli/pull/14475) | **no**, word movement with arrows is not checked |
 
-The list was adjusted once and some rules changed along the way, so this is evidence, not a score. [What changed and why](docs/history-notes.md).
+Some entries were adjusted and some rules changed along the way, so this is evidence, not a score. [What changed and why](docs/history-notes.md).
 
 ## Limits
 
@@ -95,7 +95,7 @@ The list was adjusted once and some rules changed along the way, so this is evid
 
 ## Compared with
 
-- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It types the same kind of input, for more languages and with many more texts, and checks whether the program received the right text. It does not look at the cursor or the columns. I ran its Korean, Japanese and Chinese texts on 9 of the 10 old versions above. On 8 it reported that all text came back correct, which is true: the text was right and the screen was wrong. On Textual it could not finish; micro was not run ([details](docs/history-notes.md#imetape)). Use both.
+- [imetape](https://github.com/phamviet86/public-imetape) is the closest and came first. It types the same kind of input, for more languages and with many more texts, and checks whether the program received the right text. It does not look at the cursor or the columns. I ran its Korean, Japanese and Chinese texts on 9 of the 10 old versions above. On 8 it reported that all text came back correct. That is true for the texts it types; it does not check the cursor or the screen. On Textual it could not finish; micro was not run ([details](docs/history-notes.md#imetape)). Use both.
 - [ucs-detect](https://github.com/jquast/ucs-detect) and [terminfo.dev](https://terminfo.dev) test terminals. widecheck tests the programs inside them.
 - [tui-test](https://github.com/microsoft/tui-test) and similar libraries let you write your own terminal tests. They have no cases for these languages.
 
