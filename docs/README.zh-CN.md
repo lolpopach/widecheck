@@ -16,7 +16,7 @@
 
     go install github.com/lolpopach/widecheck@latest
 
-macOS 和 Linux 的可执行文件将随首个版本（v0.1.0）发布，**目前尚未发布**。没有 Windows 版本。
+macOS 和 Linux 的可执行文件可从 [Releases](https://github.com/lolpopach/widecheck/releases) 下载。没有 Windows 版本。
 
 ## 用法
 
