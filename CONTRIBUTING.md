@@ -41,6 +41,6 @@ Before a failure is listed, run it three times with `--jobs 1`, open the raw out
 
     go vet ./... && go test ./...
 
-The tests take about a minute, mostly waiting for programs to redraw.
+The tests take about two minutes, mostly waiting for programs to redraw. One of them keeps the processors busy for a while on purpose.
 
 If a test result looks wrong to you, that is a bug in widecheck. Please open an issue with the command and the output of `--save-raw`.
