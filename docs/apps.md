@@ -2,7 +2,7 @@
 
 Written by `go run ./cmd/survey apps` on macOS (arm64), 80x24. The versions are the newest releases on 2026-12-30, except tmux and node, which are the ones installed on that machine. Each program gets 34 cases and two checks of the place of the terminal cursor.
 
-Note: terminals disagree about the text, or the terminal cursor is one column beside the text cursor. Not tested: plain ASCII fails too, or the program lacks the feature. `docs/json.md` has the details.
+Note: terminals disagree about the text, or the terminal cursor is one column beside the text cursor, or the problem did not happen again. Not tested: plain ASCII fails too, or the program lacks the feature. `docs/json.md` has the details.
 
 | Program | Version | Passed | Failed | Notes | Not tested | Failing checks |
 |---|---|---|---|---|---|---|
