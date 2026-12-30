@@ -7,7 +7,7 @@ Some things changed after the list was written. They matter when you judge the r
 - **inquire** uses 0.8.1, because 0.8.0 was withdrawn from crates.io.
 - **survey** first pointed to a fix that was reverted on the day it was merged. widecheck reported the "fixed" version as still broken, and it was: its input code was the same as before. The pair was replaced with the versions around the real fix. Without this pair the result would be 9 of 13.
 - **liner** and **readline** compare commits, because the projects have no release at that point. **gemini-cli** uses 0.21.0, because 0.20.0 sits on a release branch.
-- Rules of the checker changed while some of these programs were already running through it: differences in decomposed Hangul (NFD) became notes, a terminal cursor one column away from the text cursor became a note, and a wrong screen counts only if it is still wrong after 1.2 seconds. The edge check was wrong at first and was rewritten twice.
+- Rules of the checker changed while some of these programs were already running through it: differences in decomposed Hangul (NFD) became notes, a terminal cursor one column away from the text cursor became a note, and a wrong screen counts only if it is still wrong after 1.2 seconds. The edge check was wrong at first and was rewritten twice. After an outside review found correct programs that it blamed, more rules were added and everything was run again: the 10 of 14 stayed the same.
 
 So this list is evidence that widecheck finds bugs of this kind. It is not an unbiased estimate of how many it finds.
 
@@ -15,7 +15,7 @@ Programs that are libraries are tested through a very small program around them.
 
 ## Fixed versions that still fail
 
-Five fixed versions fail other checks. Each was replayed in xterm.js 6.0.0 and is visible there too: pi 0.47.0 ends on a long line (fixed later, in 0.58.0), Textual 0.39.0 stops accepting input after a character whose bytes arrive in two reads (posting, which uses a current Textual, passes this check), liner prints the prompt again after wide text passes the edge, readline moves half a character with Left, gemini-cli 0.21.0 leaves the terminal cursor at the bottom of the screen. These are old versions. This says nothing about the current ones.
+Four fixed versions fail other checks. Each was replayed in xterm.js 6.0.0 and is visible there too: pi 0.47.0 ends on a long line (fixed later, in 0.58.0), Textual 0.39.0 stops accepting input after a character whose bytes arrive in two reads (posting, which uses a current Textual, passes this check), liner prints the prompt again after wide text passes the edge, readline moves half a character with Left. gemini-cli 0.21.0 also leaves the terminal cursor at the bottom of the screen, but not in the same row each time, so it is reported as a note. These are old versions. This says nothing about the current ones.
 
 ## imetape
 

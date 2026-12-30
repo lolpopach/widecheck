@@ -46,17 +46,18 @@
 
 截至 2026-12-30 的最新版本（tmux 和 node 为该 Mac 上已安装的版本），macOS。完整表格见 [apps.md](apps.md)。
 
-21 个程序中有 18 个没有失败：atuin, codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其中 7 个有 1 到 4 项无法检查（例如 atuin 有 4 项）。其余三个：
+21 个程序中有 17 个没有失败：codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其中 5 个有 1 到 6 项无法检查（例如 posting 有 6 项）。其余四个：
 
 | 程序 | 出错的地方 |
 |---|---|
+| atuin 18.29.0 | 在文字中间按右方向键，搜索界面可能会直接关闭。它把按字节计算的位置与按列计算的宽度相比较，输入三个汉字时，在第二个字之后两个数值正好相等。 |
 | create-next-app 16.5.3 | 它使用的输入库 prompts 2.4.2 有三个问题。按左方向键时，光标在占两列的字上只移动一列。在 𠮷 或 emoji 后面继续输入，会把前一个字切成两半。中文超过右边缘后，每按一个键就会重新打印一遍提示（[2022 年已有人报告](https://github.com/terkelg/prompts/issues/373)）。 |
 | create-vite 9.4.2 | 它使用的输入库 clack 把隐藏的光标留在输入位置下方两行，输入法窗口就会在那里出现。 |
 | fzf 0.77.0 | 如果一个字的字节分两次到达，它会直接退出。这需要在字的中间有间隔（0.5 毫秒就够），所以在本机终端里几乎不会遇到。 |
 
 每一项都另外运行了三次，用 xterm.js 重放了原始输出，阅读了源代码，并用不依赖 widecheck 的脚本再次确认。
 
-在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。其中 10 个只在旧版本中被发现，在修复后的版本中不再出现；漏掉了 4 个。有 5 个修复后的版本在其他检查中仍然失败，用 xterm.js 重放也能看到。这份列表调整过一次，规则也在过程中改过，所以它是证据，不是评分。另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
+在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。其中 10 个只在旧版本中被发现，在修复后的版本中不再出现；漏掉了 4 个。有 4 个修复后的版本在其他检查中仍然失败，用 xterm.js 重放也能看到。这份列表调整过一次，规则也在过程中改过，所以它是证据，不是评分。另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
 
 ## 局限
 

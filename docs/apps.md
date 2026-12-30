@@ -14,7 +14,7 @@ Note: terminals disagree about the text, or the terminal cursor is one column be
 | [fish](https://github.com/fish-shell/fish-shell) | 4.10.0 | 31 | 0 | 5 | 0 |  |
 | [fzf](https://github.com/junegunn/fzf) | 0.77.0 | 29 | 2 | 5 | 0 | ko-split, zh-split |
 | [gemini-cli](https://github.com/google-gemini/gemini-cli) | 0.74.1 | 31 | 0 | 5 | 0 |  |
-| [gum-input](https://github.com/charmbracelet/gum) | 2.0.2 | 26 | 0 | 10 | 0 |  |
+| [gum-input](https://github.com/charmbracelet/gum) | 2.0.2 | 29 | 0 | 7 | 0 |  |
 | [helix](https://github.com/helix-editor/helix) | 25.07.1 | 33 | 0 | 3 | 0 |  |
 | [ipython](https://github.com/ipython/ipython) | 9.19.1 | 31 | 0 | 5 | 0 |  |
 | [lazygit](https://github.com/jesseduffield/lazygit) | 0.69.0 | 33 | 0 | 3 | 0 |  |
@@ -24,8 +24,8 @@ Note: terminals disagree about the text, or the terminal cursor is one column be
 | [nushell](https://github.com/nushell/nushell) | 0.118.0 | 33 | 0 | 3 | 0 |  |
 | [opencode](https://github.com/anomalyco/opencode) | 1.19.6 | 32 | 0 | 4 | 0 |  |
 | [pi](https://github.com/earendil-works/pi) | 1.12.0 | 33 | 0 | 3 | 0 |  |
-| [posting](https://github.com/darrenburns/posting) | 2.11.1 | 24 | 0 | 3 | 9 |  |
+| [posting](https://github.com/darrenburns/posting) | 2.11.1 | 24 | 0 | 6 | 6 |  |
 | [television](https://github.com/alexpasmantier/television) | 0.15.9 | 29 | 0 | 5 | 2 |  |
 | [tmux-prompt](https://github.com/tmux/tmux) | 3.6b | 31 | 0 | 5 | 0 |  |
 
-A separate script, without widecheck, gave the same three findings. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.
+Separate scripts, without widecheck, gave the same findings in all four programs. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.
