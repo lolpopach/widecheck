@@ -249,7 +249,7 @@ func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, er
 	}
 	s.patience = wait
 	defer r.finish(s, "ime")
-	u := ascii(strings.Split("1234", ""))
+	u := strings.Split(Cursor[0].Text, "")
 	first, _ := s.snap()
 	out := s.run(kindOf("type").steps(u), nil, caret{})
 	o := out[len(out)-1]

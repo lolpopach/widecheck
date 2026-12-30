@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -42,6 +43,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	flag.Parse()
+	flag.Set("test.parallel", "10") // they mostly wait, whatever the number of processors
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
