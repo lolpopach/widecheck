@@ -47,7 +47,7 @@
 
 截至 2026-12-30 的最新版本（tmux 和 node 为该 Mac 上已安装的版本），macOS。完整表格见 [apps.md](apps.md)。
 
-21 个程序中有 17 个没有失败：codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其中 5 个有 1 到 6 项无法检查（例如 posting 有 6 项）。其余四个：
+21 个程序中有 17 个没有失败：codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。其中 6 个有 1 到 6 项无法检查（例如 posting 有 6 项）。其余四个：
 
 | 程序 | 出错的地方 |
 |---|---|
@@ -58,7 +58,7 @@
 
 每一项都另外运行了三次，用 xterm.js 重放了原始输出，阅读了源代码，并用不依赖 widecheck 的脚本再次确认。
 
-在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。其中 10 个只在旧版本中被发现，在修复后的版本中不再出现；漏掉了 4 个。有 4 个修复后的版本在其他检查中仍然失败，用 xterm.js 重放也能看到。这份列表调整过一次，规则也在过程中改过，所以它是证据，不是评分。另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
+在编写检查之前，我先列出了 14 个已经修复的真实问题来验证它。其中 9 个只在旧版本中被发现，在修复后的版本中不再出现；漏掉了 5 个。有 5 个修复后的版本在其他检查中仍然失败，用 xterm.js 重放也能看到。这份列表调整过一次，规则也在过程中改过，所以它是证据，不是评分。另见[详细表格](history.md)和[过程中的改动](history-notes.md)。
 
 ## 局限
 

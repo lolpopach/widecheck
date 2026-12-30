@@ -7,8 +7,8 @@ Note: terminals disagree about the text, or the terminal cursor is one column be
 | Program | Version | Passed | Failed | Notes | Not tested | Failing checks |
 |---|---|---|---|---|---|---|
 | [atuin](https://github.com/atuinsh/atuin) | 18.29.0 | 24 | 2 | 6 | 4 | ko-left, zh-fullwidth-left |
-| [codex](https://github.com/openai/codex) | 0.180.0 | 34 | 0 | 2 | 0 |  |
-| [create-next-app](https://github.com/vercel/next.js) | 16.5.3 | 15 | 12 | 6 | 3 | ja-rare-backspace, ja-left, ko-left, zh-fullwidth-left, zh-left, ko-insert, ko-mixed-insert, zh-insert, ja-edge, ko-edge-odd, ko-edge, zh-edge-odd |
+| [codex](https://github.com/openai/codex) | 0.180.0 | 33 | 0 | 2 | 1 |  |
+| [create-next-app](https://github.com/vercel/next.js) | 16.5.3 | 15 | 13 | 5 | 3 | ja-rare-backspace, ja-left, ko-left, zh-fullwidth-left, zh-left, ko-insert, ko-mixed-insert, zh-insert, ko-delete, ja-edge, ko-edge-odd, ko-edge, zh-edge-odd |
 | [create-vite](https://github.com/vitejs/vite) | 9.4.2 | 23 | 1 | 5 | 7 | ime-window |
 | [crush](https://github.com/charmbracelet/crush) | 1.2.1 | 30 | 0 | 5 | 1 |  |
 | [fish](https://github.com/fish-shell/fish-shell) | 4.10.0 | 31 | 0 | 5 | 0 |  |

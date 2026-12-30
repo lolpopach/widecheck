@@ -58,18 +58,18 @@ Typing character by character, whole words in one write, characters cut between 
 
 Newest releases on 2026-12-30 (tmux and node: the versions on that Mac), macOS, one command: `go run ./cmd/survey apps`. The full table is in [docs/apps.md](docs/apps.md).
 
-No failures in 17 of 21: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. In five of them one to six checks could not be tested (six in posting, for example); the table counts them. The other four:
+No failures in 17 of 21: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. In six of them one to six checks could not be tested (six in posting, for example); the table counts them. The other four:
 
 | Program | What breaks |
 |---|---|
-| atuin 18.29.0 | Right can close the search in the middle of the text. It compares a position in bytes with a width in columns, and the two are equal after two of three Korean characters. |
+| atuin 18.29.0 | Right can close the search in the middle of the text. It compares a position in bytes with a width in columns, and the two are equal after two of three Korean characters. With four they never are, so it depends on the length of the word. |
 | create-next-app 16.5.3 | Three problems in its prompt library, prompts 2.4.2. Left moves the cursor one column over characters that take two. Typing after 𠮷 or an emoji cuts that character in half. When wide text passes the right edge, every key prints the prompt again ([reported in 2022](https://github.com/terkelg/prompts/issues/373)). |
 | create-vite 9.4.2 | Its prompt library, clack, leaves the hidden terminal cursor two rows below the text, so an input method window would open there. |
 | fzf 0.77.0 | It closes if the bytes of one character arrive in two reads. This needs a gap inside the character (0.5 ms was enough), so you would hardly see it on a local terminal. |
 
 Each was confirmed in three more runs, by replaying the raw output in xterm.js, in the source code, and by a separate script that does not use widecheck.
 
-Does it find real bugs? 14 known, fixed bugs were listed before the checks were written. widecheck finds 10 of them in the old version, and not in the fixed one. It misses 4. Four of the fixed versions still fail other checks; those failures are visible in xterm.js too ([full table](docs/history.md), `go run ./cmd/survey history`).
+Does it find real bugs? 14 known, fixed bugs were listed before the checks were written. widecheck finds 9 of them in the old version, and not in the fixed one. It misses 5. Five of the fixed versions still fail other checks; those failures are visible in xterm.js too ([full table](docs/history.md), `go run ./cmd/survey history`).
 
 | Program | Bug | Found |
 |---|---|---|
@@ -82,7 +82,7 @@ Does it find real bugs? 14 known, fixed bugs were listed before the checks were 
 | Textual 0.38.1 | [terminal cursor not at the text](https://github.com/Textualize/textual/pull/3408) | yes |
 | liner, before #43 | [wide characters counted as one column](https://github.com/peterh/liner/issues/42) | yes |
 | survey 2.0.5 | [Backspace and arrows off by one column](https://github.com/AlecAivazis/survey/issues/272) | yes |
-| micro 2.0.14 | [wide characters drawn as `@`](https://github.com/micro-editor/micro/pull/3919) | yes |
+| micro 2.0.14 | [wide characters drawn as `@`](https://github.com/micro-editor/micro/pull/3919) | **no**, only a note: a program may replace characters on purpose |
 | bubbles textarea 2.2.1 | [Delete removed part of a joined character](https://github.com/charmbracelet/bubbles/pull/1067) | **no**, terminals disagree about such text |
 | Bubble Tea 2.0.5 | [renderer could loop forever](https://github.com/charmbracelet/ultraviolet/pull/109) | **no**, never triggered |
 | readline (chzyer), before #145 | [wrong number of rows](https://github.com/chzyer/readline/pull/145) | **no**, it reports another bug that both versions have |

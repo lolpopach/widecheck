@@ -45,7 +45,7 @@ CI에서는 `--json`으로 [정해진 형식의 보고서](json.md)를 받을 �
 
 2026-12-30 기준 최신 버전(tmux와 node는 그 Mac에 깔려 있던 버전), macOS. 전체 표는 [apps.md](apps.md)에 있습니다.
 
-21개 중 17개는 실패가 없었습니다: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. 그중 5개에는 검사하지 못한 항목이 1~6개씩 있습니다(예: posting 6개). 나머지 넷은 다음과 같습니다.
+21개 중 17개는 실패가 없었습니다: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux. 그중 6개에는 검사하지 못한 항목이 1~6개씩 있습니다(예: posting 6개). 나머지 넷은 다음과 같습니다.
 
 | 프로그램 | 어긋나는 점 |
 |---|---|
@@ -56,7 +56,7 @@ CI에서는 `--json`으로 [정해진 형식의 보고서](json.md)를 받을 �
 
 네 프로그램 모두 세 번 더 실행하고, 출력 원본을 xterm.js로 다시 그려 보고, 소스 코드를 읽고, widecheck를 쓰지 않는 별도 스크립트로도 확인했습니다.
 
-검사를 만들기 전에, 이미 고쳐진 버그 14개를 먼저 적어 두고 시험했습니다. 10개는 옛 버전에서만 나오고 고쳐진 버전에서는 나오지 않았으며, 4개는 놓쳤습니다. 고쳐진 버전 중 4개는 다른 검사에서 여전히 실패하는데, xterm.js로 다시 그려 봐도 그대로 보입니다. 목록을 한 번 고쳤고 규칙도 도중에 바꿨으니, 점수가 아니라 근거로 봐 주세요. [자세한 표](history.md)와 [도중에 바뀐 점](history-notes.md)도 있습니다.
+검사를 만들기 전에, 이미 고쳐진 버그 14개를 먼저 적어 두고 시험했습니다. 9개는 옛 버전에서만 나오고 고쳐진 버전에서는 나오지 않았으며, 5개는 놓쳤습니다. 고쳐진 버전 중 5개는 다른 검사에서 여전히 실패하는데, xterm.js로 다시 그려 봐도 그대로 보입니다. 목록을 한 번 고쳤고 규칙도 도중에 바꿨으니, 점수가 아니라 근거로 봐 주세요. [자세한 표](history.md)와 [도중에 바뀐 점](history-notes.md)도 있습니다.
 
 ## 한계
 

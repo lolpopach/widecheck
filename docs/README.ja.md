@@ -47,7 +47,7 @@ CI では `--json` で[決まった形式の結果](json.md)を出力できま�
 
 2026-12-30 時点の最新版(tmux と node はその Mac にあった版)、macOS。表の全体は [apps.md](apps.md) にあります。
 
-21 個のうち 17 個は失敗なしでした: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。そのうち 5 個には、検査できなかった項目が 1〜6 項目あります(例: posting は 6 項目)。残りの四つは次のとおりです。
+21 個のうち 17 個は失敗なしでした: codex, crush, fish, gemini-cli, gum, helix, ipython, lazygit, micro, neovim, node, nushell, opencode, pi, posting, television, tmux。そのうち 6 個には、検査できなかった項目が 1〜6 項目あります(例: posting は 6 項目)。残りの四つは次のとおりです。
 
 | プログラム | 崩れる点 |
 |---|---|
@@ -58,7 +58,7 @@ CI では `--json` で[決まった形式の結果](json.md)を出力できま�
 
 いずれも、さらに三回実行し、出力を xterm.js で再現し、ソースコードを読み、widecheck を使わない別のスクリプトでも確認しました。
 
-検査を作る前に、すでに修正された 14 件の不具合を書き出して試しました。10 件は古い版でだけ見つかり、修正版では出ませんでした。4 件は見逃しました。修正版のうち四つは別の項目でまだ失敗し、xterm.js で再現しても同じように見えます。一覧は一度直し、規則も途中で変えたので、点数ではなく根拠の一つとして見てください。[詳しい表](history.md)と[途中で変えたこと](history-notes.md)もあります。
+検査を作る前に、すでに修正された 14 件の不具合を書き出して試しました。9 件は古い版でだけ見つかり、修正版では出ませんでした。5 件は見逃しました。修正版のうち五つは別の項目でまだ失敗し、xterm.js で再現しても同じように見えます。一覧は一度直し、規則も途中で変えたので、点数ではなく根拠の一つとして見てください。[詳しい表](history.md)と[途中で変えたこと](history-notes.md)もあります。
 
 ## 限界
 
