@@ -7,10 +7,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -26,6 +29,10 @@ func TestMain(m *testing.M) {
 		fake(os.Args[2])
 		return
 	}
+	if len(os.Args) > 2 && os.Args[1] == "main" {
+		os.Args = os.Args[1:]
+		main()
+	}
 	os.Exit(m.Run())
 }
 
@@ -37,6 +44,11 @@ func fake(mode string) {
 	case "burn":
 		for end := time.Now().Add(time.Minute); time.Now().Before(end); {
 		}
+		return
+	case "stubborn": // does not go away when its terminal closes
+		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		os.WriteFile(os.Getenv("STUBBORN"), fmt.Appendf(nil, "%d ", os.Getpid()), 0o644)
+		time.Sleep(time.Minute)
 		return
 	case "cooked":
 		fmt.Print("name? ")
@@ -63,7 +75,7 @@ func fake(mode string) {
 			if err != nil {
 				return
 			}
-			fmt.Printf("%s\x1b[999999999999;-1H\x1b[?;;;h\x1b]0;\x1b[99999999b\xff\xfe\u200d\u0301\x1b[%dC\x9b\x1b[2;1r\x1bP\x1b\\", b[:n], n)
+			fmt.Printf("%s\x1b[999999999999;-1H\x1b[?;;;h\x1b]0;\x1b[99999999b\xff\xfe\u200d\u0301\x1b[%dC\x9b\x1b[2;1r\x1bP\x1b\\\u0085\u009b2J\u0301\u0301", b[:n], n)
 		}
 	}
 	width := func(s string) int {
@@ -96,7 +108,16 @@ func fake(mode string) {
 		fmt.Printf("\x1b[%d;%dH", cy+1, len(prompt)+cx+1)
 	}
 	keys, stalled := 0, false
+	odd, unusual := designs[mode]
+	if d, ok := mistakes[mode]; ok {
+		odd, unusual = d, true
+	}
+	var mu sync.Mutex
 	draw := func() {
+		if unusual {
+			fmt.Print("\x1b[H\x1b[2J" + odd.draw(strings.Join(left, ""), strings.Join(right, "")))
+			return
+		}
 		switch mode {
 		case "slow": // late by a different time for each key, and now and then by a lot
 			keys++
@@ -151,6 +172,15 @@ func fake(mode string) {
 		draw = func() { fmt.Print("\x1b[1;1H"); clean() }
 	}
 	draw()
+	if odd.tick > 0 {
+		go func() {
+			for range time.Tick(odd.tick) {
+				mu.Lock()
+				draw()
+				mu.Unlock()
+			}
+		}()
+	}
 	buf := make([]byte, 1024)
 	var in []byte
 	for {
@@ -158,6 +188,7 @@ func fake(mode string) {
 		if err != nil {
 			return
 		}
+		mu.Lock()
 		in = append(in, buf[:n]...)
 		if mode == "splits" {
 			in = []byte(strings.ToValidUTF8(string(in), "\ufffd"))
@@ -178,6 +209,10 @@ func fake(mode string) {
 					right = right[1:]
 				}
 				in = in[4:]
+			case in[0] == 0x17: // Ctrl-W
+				all := strings.TrimRight(strings.Join(left, ""), " ")
+				left = term.Clusters(all[:strings.LastIndex(all, " ")+1])
+				in = in[1:]
 			case in[0] == 0x7f:
 				if len(left) > 0 {
 					left = left[:len(left)-1]
@@ -192,12 +227,17 @@ func fake(mode string) {
 				if mode == "dies" && len(left) > 1 && r > 0x1100 {
 					panic("line too wide")
 				}
-				left = term.Clusters(strings.Join(left, "") + string(r))
+				add := string(r)
+				if odd.accept != nil {
+					add = odd.accept(strings.Join(left, "")+strings.Join(right, ""), r)
+				}
+				left = term.Clusters(strings.Join(left, "") + add)
 				in = in[n:]
 			}
 		}
 	wait:
 		draw()
+		mu.Unlock()
 	}
 }
 
@@ -249,6 +289,20 @@ func TestNoFalseAlarms(t *testing.T) {
 	})
 }
 
+// Correct programs of unusual design. Eleven of them were once blamed.
+func TestUnusualDesigns(t *testing.T) {
+	for name := range designs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			code, rep, raw := widecheck(t, name, "--jobs=2", "--case=ko-type,ko-commit,ko-left,zh-fullwidth-left,ko-insert,ko-backspace,ko-delete,ko-word,ko-edge-odd,ja-edge")
+			if len(failing(rep)) > 0 || code != 0 && name != "centred" {
+				t.Errorf("exit %d, %v, failing %v\n%s", code, rep.Summary, failing(rep), raw)
+			}
+			t.Log(rep.Summary)
+		})
+	}
+}
+
 // A slow program on a busy machine may be untestable, but never wrong. This runs
 // alone: tests that are not parallel come first.
 func TestSlowProgramIsNotBlamed(t *testing.T) {
@@ -272,6 +326,8 @@ func TestMistakesAreFound(t *testing.T) {
 		{"parked", "--case=ko-type", "ime-window:ime"},
 		{"splits", "--case=zh-split,ko-split", "zh-split:text"},
 		{"dies", "--case=ko-type,ja-type", "ko-type:died"},
+		{"leaves the last letter", "--case=ko-delete", "ko-delete:leftovers"},
+		{"steps right by one", "--case=ko-left", "ko-left:cursor"},
 	} {
 		t.Run(c.mode, func(t *testing.T) {
 			t.Parallel()
@@ -300,6 +356,53 @@ func TestSaysWhenItCannotTest(t *testing.T) {
 	}
 	if code, rep, _ := widecheck(t, "good", "--start=1.5", "--ready=nowhere"); code != 2 || !strings.Contains(rep.Error, `"nowhere" did not appear`) {
 		t.Errorf("ready: exit %d, %q", code, rep.Error)
+	}
+}
+
+// Ctrl-C must not leave the tested program behind.
+func TestInterrupt(t *testing.T) {
+	t.Parallel()
+	for sig, code := range map[syscall.Signal]int{syscall.SIGINT: 130, syscall.SIGTERM: 143} {
+		file := t.TempDir() + "/pid"
+		c := exec.Command(os.Args[0], "main", "--", os.Args[0], "fake", "stubborn")
+		c.Env = append(os.Environ(), "STUBBORN="+file)
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		var pid int
+		for range 100 {
+			b, _ := os.ReadFile(file)
+			if n, _ := fmt.Sscanf(string(b), "%d ", &pid); n == 1 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		c.Process.Signal(sig)
+		c.Wait()
+		if c.ProcessState.ExitCode() != code {
+			t.Errorf("%v: exit %d, want %d", sig, c.ProcessState.ExitCode(), code)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if pid == 0 || syscall.Kill(pid, 0) == nil {
+			t.Errorf("%v: the program %d is still there", sig, pid)
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// What a program or a case file contains must not command the terminal.
+func TestControlCharacters(t *testing.T) {
+	var b bytes.Buffer
+	p := &printer{w: &b, color: true}
+	p.line("%s %s", p.paint("31", "red"), "a\x1b[2Jb\u009b2Jc\u0085\td\r")
+	if got := b.String(); got != "\x1b[31mred\x1b[0m a\ufffd[2Jb\ufffd2Jc\ufffd\ufffdd\ufffd\n" {
+		t.Errorf("%q", got)
+	}
+	b.Reset()
+	printJSON(&b, "a\u009b2J\x7f\x1b한")
+	var back string
+	if json.Unmarshal(b.Bytes(), &back); back != "a\u009b2J\x7f\x1b한" || strings.ContainsAny(b.String(), "\u009b\x7f\x1b") {
+		t.Errorf("%q", b.String())
 	}
 }
 

@@ -37,9 +37,18 @@ func (p *printer) paint(code, s string) string {
 
 func (p *printer) line(format string, a ...any) {
 	if !p.quiet {
-		fmt.Fprintf(p.w, format+"\n", a...)
+		io.WriteString(p.w, controls.ReplaceAllStringFunc(fmt.Sprintf(format+"\n", a...), func(c string) string {
+			if c == "\n" || len(c) > 2 {
+				return c
+			}
+			return "\ufffd"
+		}))
 	}
 }
+
+// controls matches control characters, and the colours of paint as one piece:
+// nothing else that a tested program wrote may reach the terminal as a command.
+var controls = regexp.MustCompile("\x1b\\[[0-9;]*m|[\x00-\x1f\x7f-\u009f]")
 
 func (p *printer) header(in check.Input, cols, rows, n int) {
 	long := ""

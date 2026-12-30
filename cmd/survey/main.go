@@ -355,4 +355,5 @@ func appTable(w io.Writer, jobs []*job) {
 		s := j.report.Summary
 		fmt.Fprintf(w, "| [%s](%s) | %s | %d | %d | %d | %d | %s |\n", j.e.id, j.e.URL, j.version, s[check.Pass], s[check.Fail], s[check.Note], s[check.Skip], strings.Join(j.failed(), ", "))
 	}
+	fmt.Fprint(w, "\nA separate script, without widecheck, gave the same three findings. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.\n")
 }

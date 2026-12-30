@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/lolpopach/widecheck/internal/term"
 )
@@ -310,20 +313,24 @@ func (r *Runner) baseline(m term.Model, wait time.Duration) (Input, []Result, er
 }
 
 // slash finds the row of the input after / was typed: a menu may have moved it.
-// It is the only row that starts like the input and goes on with /. -1 means no
-// such row, or several.
+// Rows of the menu may look like the input too (│ /help), so it is the row with
+// the cursor behind the /, or else the only one with nothing after it. -1 means
+// that it cannot be told.
 func (s *session) slash(sn, before snapshot) int {
-	found := -1
+	found, n := -1, 0
 	for y, row := range sn.cells {
-		if row[s.x0].S == "/" && rowText(row[:s.x0]) == rowText(before.cells[s.y0][:s.x0]) {
-			if y == s.y0 {
-				return y
-			}
-			if found >= 0 {
-				return -1
-			}
-			found = y
+		if row[s.x0].S != "/" || rowText(row[:s.x0]) != rowText(before.cells[s.y0][:s.x0]) {
+			continue
 		}
+		if y == sn.y && sn.x == s.x0+1 {
+			return y
+		}
+		if !slices.ContainsFunc(row[s.x0+1:], func(c term.Cell) bool { return !frame(c) }) {
+			found, n = y, n+1
+		}
+	}
+	if n != 1 {
+		return -1
 	}
 	return found
 }
@@ -348,6 +355,27 @@ func (r *Runner) control(c Case, m term.Model) *controlRun {
 	r.mu.Unlock()
 	k.once.Do(func() { k.run(r, c, m, u) })
 	return k
+}
+
+// edgeControl needs ASCII to pass with an even and an odd start: only one of
+// them fills rows to the last column. Together they show where rows start.
+func (r *Runner) edgeControl(c Case, m term.Model) *controlRun {
+	k := r.control(c, m)
+	other := c
+	if other.Lead = "x"; c.Lead != "" {
+		other.Lead = ""
+	}
+	o := r.control(other, m)
+	if k.err != nil || k.skip != "" || !k.edge.ok {
+		return k
+	}
+	if o.err != nil || o.skip != "" || !o.edge.ok {
+		return o
+	}
+	both := &controlRun{edge: k.edge, slowest: max(k.slowest, o.slowest)}
+	both.edge.margin = maps.Clone(k.edge.margin)
+	maps.Copy(both.edge.margin, o.edge.margin)
+	return both
 }
 
 func (k *controlRun) run(r *Runner, c Case, m term.Model, u []string) {
@@ -452,6 +480,9 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 		return res
 	}
 	k := r.control(c, m)
+	if c.Check == "edge" {
+		k = r.edgeControl(c, m)
+	}
 	switch {
 	case k.err != nil:
 		return skip("The program did not start again: " + k.err.Error() + ".")
@@ -473,21 +504,28 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 	defer r.finish(s, c.ID)
 	s.patience = wait
 	if c.Check == "edge" {
-		edgeResult(&res, s, s.edge(u, c.Lead, r.caret, &k.edge))
+		e := s.edge(u, c.Lead, r.caret, &k.edge)
+		if e.what == "full" {
+			return skip("The input took no more text: it may have a limit in bytes.")
+		}
+		edgeResult(&res, s, e)
 		return res
 	}
 	steps := kindOf(c.Check).steps(u)
 	out := s.run(steps, k.out, r.caret)
 	judged, missing := false, map[string]bool{}
+	named := slices.ContainsFunc(steps, func(s step) bool { return s.key })
 	for i, o := range out {
 		if i >= len(k.out) || k.out[i].died != "" {
 			return skip(asciiToo)
 		}
 		ctl := k.out[i]
-		textJudged := ctl.textOK && (steps[i].same == 0 || ctl.sameOK)
-		judged = judged || (textJudged || !ctl.caret.none()) && (i > 0 || len(steps) == 1)
-		if !textJudged {
+		judged = judged || (ctl.textOK || !ctl.caret.none()) && (steps[i].key || !named)
+		if !ctl.textOK {
 			missing["text"] = true
+		}
+		if !ctl.sameOK {
+			missing["leftovers"] = true
 		}
 		if ctl.caret.none() {
 			missing["cursor"] = true
@@ -503,15 +541,24 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 		case !ctl.caret.none() && !o.caretOK:
 			problem = "cursor"
 		}
+		if problem == "text" && len(c.Text)+len("x") > r.room {
+			return skip(fmt.Sprintf("The text has %d bytes and the input took only %d ASCII letters: a limit could explain what is missing. Try a wider --size.", len(c.Text), r.room))
+		}
+		if problem == "text" && o.snap.showsAs(norm.NFKC, steps[i].text, s.x0, o.y) {
+			return skip("The program turns these characters into others that mean the same.")
+		}
 		if problem != "" {
 			explain(&res, s, steps, out, i, problem, ctl)
+			if problem == "cursor" && res.Cause == "" {
+				res.Status, res.Remark = Note, "The cursor is not where it belongs, but no known mistake explains the place, so this is not counted."
+			}
 			return res
 		}
 		if o.late > 0 && res.Remark == "" {
 			res.Remark = fmt.Sprintf("After %q the screen was wrong for %d ms and then repaired itself.", steps[i].do, o.late)
 		}
 	}
-	for _, p := range []string{"text", "cursor"} {
+	for _, p := range []string{"text", "cursor", "leftovers"} {
 		if missing[p] {
 			res.NotTested = append(res.NotTested, p)
 		}
@@ -534,7 +581,7 @@ func explain(res *Result, s *session, steps []step, out []outcome, i int, proble
 	case "died":
 		res.Expected, res.Got = "the program keeps running", "it ended: "+o.died
 	case "text":
-		res.Expected, res.Got = quote(st.text), quote(clip(o.snap.from(s.x0, s.y0), 60))
+		res.Expected, res.Got = quote(st.text), quote(clip(o.snap.from(s.x0, o.y), 60))
 	case "leftovers":
 		res.Expected, res.Got = "the same screen as before the deleted characters were typed", "a different screen"
 	case "cursor":
@@ -543,9 +590,12 @@ func explain(res *Result, s *session, steps []step, out []outcome, i int, proble
 			want = o.wantX
 			res.Expected, res.Got = fmt.Sprintf("drawn cursor at column %d", want+1), "it is not there"
 		} else {
+			if x := o.wantX; ctl.caret.off == 1 && x < s.app.Cols && o.snap.cells[o.y][x].W == 2 {
+				want++ // on the far side of a wide character
+			}
 			got = min(o.gotX, s.app.Cols)
 			res.Expected, res.Got = fmt.Sprintf("cursor at column %d", want+1), fmt.Sprintf("cursor at column %d", got+1)
-			if o.gotY != s.y0 {
+			if o.gotY != o.y {
 				res.Got = fmt.Sprintf("cursor at row %d, column %d", o.gotY+1, got+1)
 			}
 			g := got + 1
@@ -555,7 +605,7 @@ func explain(res *Result, s *session, steps []step, out []outcome, i int, proble
 		res.WantCol = &w
 	}
 	res.Cause = cause(s, steps, out, i, problem, ctl)
-	from, to := s.y0, s.y0
+	from, to := o.y, o.y
 	if problem == "died" || problem == "leftovers" {
 		from, to = 0, len(o.snap.cells)-1
 	}
@@ -566,23 +616,23 @@ func cause(s *session, steps []step, out []outcome, i int, problem string, ctl o
 	st, o := steps[i], out[i]
 	switch problem {
 	case "text":
-		shown := o.snap.from(s.x0, s.y0)
+		shown := o.snap.from(s.x0, o.y)
 		switch {
 		case strings.ContainsRune(shown, utf8.RuneError) && len(st.send) == 1 && utf8.RuneCountInString(st.text) != len(utf16.Encode([]rune(st.text))):
 			return "This character is two UTF-16 units, and the program cut between them."
 		case strings.ContainsRune(shown, utf8.RuneError):
 			return "Each read is decoded on its own, so a character whose bytes arrive in two reads is lost."
-		case i > 0 && out[i-1].gotX-s.x0 != s.term.Model.Width(steps[i-1].before) && !out[i-1].caretOK:
+		case i > 0 && out[i-1].gotX-s.x0 != s.width(steps[i-1].before) && !out[i-1].caretOK:
 			return "The program edits at a column that is not where the text cursor is."
 		}
 	case "leftovers":
 		return "The program erased fewer columns than the characters take."
 	case "cursor":
-		if !ctl.caret.exact() || o.gotY != s.y0 {
+		if !ctl.caret.exact() || o.gotY != o.y {
 			return ""
 		}
 		g, p := o.gotX-s.x0, st.before
-		w := s.term.Model.Width(p)
+		w := s.width(p)
 		switch {
 		case g == utf8.RuneCountInString(p) && g != w:
 			return "The column is the number of characters. These characters take two columns each."
@@ -590,11 +640,18 @@ func cause(s *session, steps []step, out []outcome, i int, problem string, ctl o
 			return "The column is the length in UTF-16 units, not in terminal columns."
 		case g == len(p) && g != w:
 			return "The column is the number of bytes, not of terminal columns."
-		case i > 0 && out[i-1].gotX-o.gotX == 1:
+		case i > 0 && moved(out[i-1].gotX-o.gotX, steps[i-1].before, p):
 			return "The cursor moved one column over a character that takes two."
 		}
 	}
 	return ""
+}
+
+// moved reports whether the cursor went as many columns as there are characters
+// between two places in the text.
+func moved(columns int, a, b string) bool {
+	n := len(term.Clusters(a)) - len(term.Clusters(b))
+	return n != 0 && columns == n
 }
 
 func edgeResult(res *Result, s *session, e edgeOutcome) {

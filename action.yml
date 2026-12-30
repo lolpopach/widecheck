@@ -2,7 +2,7 @@ name: widecheck
 description: Test whether a terminal program handles Korean, Japanese and Chinese input
 inputs:
   command:
-    description: The program to test, as you would type it in a shell
+    description: "The program to test, as you would type it in a shell. A shell runs it: never build it from pull request titles, branch names or other text that strangers can write."
     required: true
   options:
     description: "Options for widecheck, for example: --before i --lang ko,ja. Split at spaces; quotes keep words together. Variables and $(...) are not expanded."
@@ -32,4 +32,4 @@ runs:
         while IFS= read -r word; do
           if [ -n "$word" ]; then options+=("$word"); fi
         done <<< "$words"
-        "$RUNNER_TEMP/widecheck" "${options[@]}" -- sh -c "exec $COMMAND"
+        "$RUNNER_TEMP/widecheck" "${options[@]}" -- sh -c "$COMMAND"

@@ -2,6 +2,7 @@ package check
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -13,7 +14,8 @@ import (
 type edgeOutcome struct {
 	ok     bool
 	weak   bool   // deleting does not bring the same screens back: the program scrolls sideways
-	what   string // edge, back or died
+	what   string // edge, back, died or full
+	margin map[int]bool
 	do     string
 	before snapshot
 	after  snapshot
@@ -34,21 +36,22 @@ func beforeCaret(sn snapshot, x, y int) string {
 	return row[x].S
 }
 
-// frame reports whether a cell is empty or part of a box around the input.
+// frame reports whether a cell is empty or part of a border or prompt around
+// the input: a line, a bracket, any ASCII sign.
 func frame(c term.Cell) bool {
 	r, _ := utf8.DecodeRuneInString(c.S)
-	return strings.TrimSpace(c.S) == "" || r == '|' || r >= 0x2500 && r < 0x25a0
+	return strings.TrimSpace(c.S) == "" || r < 0x80 && !unicode.IsLetter(r) && !unicode.IsDigit(r) || r >= 0x2500 && r < 0x25a0
 }
 
 // endOfRowAbove returns the last character of the row above, if the caret waits
 // at the start of an empty row: that is where it belongs when a row is full.
-// Programs keep different margins, and some indent the rows that follow.
-func endOfRowAbove(sn snapshot, x, y, indent int) string {
-	if y == 0 || x > indent {
+// Where rows start is known from ASCII text; nil accepts any column.
+func endOfRowAbove(sn snapshot, x, y, indent int, margins map[int]bool) string {
+	if y == 0 || margins != nil && x > indent && !margins[x] {
 		return ""
 	}
-	for _, c := range sn.cells[y][x:] {
-		if !frame(c) {
+	for i, c := range sn.cells[y] {
+		if r, _ := utf8.DecodeRuneInString(c.S); unicode.IsLetter(r) || i >= x && !frame(c) {
 			return ""
 		}
 	}
@@ -62,10 +65,10 @@ func endOfRowAbove(sn snapshot, x, y, indent int) string {
 }
 
 // follows reports whether the last typed character is just before the caret.
-func follows(sn snapshot, last string, c caret, indent int) bool {
+func follows(sn snapshot, last string, c caret, indent int, margins map[int]bool) bool {
 	last = norm.NFC.String(last)
 	is := func(x, y int) bool {
-		return norm.NFC.String(beforeCaret(sn, x, y)) == last || norm.NFC.String(endOfRowAbove(sn, x, y, indent)) == last
+		return norm.NFC.String(beforeCaret(sn, x, y)) == last || norm.NFC.String(endOfRowAbove(sn, x, y, indent, margins)) == last
 	}
 	if c.real && (is(sn.x-c.off, sn.y) || is(sn.x, sn.y)) {
 		return true
@@ -106,32 +109,48 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 	limit := s.app.Cols + s.app.Cols/3
 	var shots []snapshot
 	prev, _ := s.snap()
+	var margins map[int]bool // nil in the ASCII run, which finds them
+	learned := map[int]bool{}
+	if control != nil {
+		margins = control.margin
+	}
+	typed := term.Clusters(join(units))
 	w := 0
 	for n := 0; w < limit; n++ {
 		u := units[n%len(units)]
-		w += s.term.Model.Width(u)
+		w += s.width(u)
 		s.send(u)
 		all := term.Clusters(u)
 		last := all[len(all)-1]
-		sn, ok, _ := s.await(func(sn snapshot) bool { return follows(sn, last, c, s.x0) }, s.patience)
+		sn, ok, _ := s.await(func(sn snapshot) bool { return follows(sn, last, c, s.x0, margins) }, s.patience)
 		if s.dead() {
 			return edgeOutcome{what: "died", before: prev, after: sn, n: n + 1, why: s.exit, do: "typed " + units[0] + "… past the right edge"}
 		}
+		if !ok && sn.same(prev) && sn.x == prev.x && sn.y == prev.y {
+			return edgeOutcome{what: "full", do: "typed one more character: " + u}
+		}
 		if !ok {
 			return edgeOutcome{what: "edge", before: prev, after: sn, n: n + 1, do: "typed one more character: " + u}
+		}
+		if control == nil && c.real && sn.x < prev.x { // a new row
+			x := sn.x - c.off
+			for x > 0 && !frame(sn.cells[sn.y][x-1]) {
+				x--
+			}
+			learned[x] = true
 		}
 		shots = append(shots, sn)
 		prev = sn
 	}
 	weak := control != nil && control.weak
-	back1 := (w - s.app.Cols + 24) / s.term.Model.Width(units[0])
+	back1 := (w - s.app.Cols + 24) / s.width(units[0])
 	for i := len(shots) - 2; i >= max(0, len(shots)-1-back1); i-- {
 		for range term.Clusters(units[(i+1)%len(units)]) {
 			s.send(back)
 		}
 		all := term.Clusters(units[i%len(units)])
-		at := func(sn snapshot) bool { return follows(sn, all[len(all)-1], c, s.x0) }
-		sn, ok, _ := s.await(func(sn snapshot) bool { return sn.same(shots[i]) || weak && at(sn) }, s.patience)
+		at := func(sn snapshot) bool { return follows(sn, all[len(all)-1], c, s.x0, margins) }
+		sn, ok, _ := s.await(func(sn snapshot) bool { return s.restored(sn, shots[i], typed) || weak && at(sn) }, s.patience)
 		if !ok && control == nil && at(sn) {
 			weak, ok = true, true
 		}
@@ -143,5 +162,5 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		}
 		prev = sn
 	}
-	return edgeOutcome{ok: true, weak: weak}
+	return edgeOutcome{ok: true, weak: weak, margin: learned}
 }

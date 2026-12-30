@@ -39,15 +39,18 @@ In CI, `--json` prints a [documented report](docs/json.md). Exit status 1 means 
     command: ./my-app
 ```
 
+A shell runs `command`. Do not build it from pull request titles, branch names or other text that strangers can write.
+
 ## What it checks
 
-Typing character by character, whole words in one write, characters cut between two reads, rewriting a syllable as phone keyboards do, paste, Backspace, Left, inserting, Delete, Ctrl-W, wrapping at the right edge and deleting back over it, and the place of the terminal cursor, also while a menu is open. Each [case](cases) is a small file with text people really type and a link to a real bug.
+Typing character by character, whole words in one write, characters cut between two reads, rewriting a syllable as phone keyboards do, paste, Backspace, Left and Right, inserting, Delete, Ctrl-W, wrapping at the right edge and deleting back over it, and the place of the terminal cursor, also while a menu is open. Each [case](cases) is a small file with text people really type and a link to a real bug.
 
 ## How it avoids wrong accusations
 
 - Every case first runs with plain ASCII letters in your program. What already fails there is reported as not tested.
-- A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model counts width by code point and keeps half-erased characters, as tmux does; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
+- A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model follows tmux and counts width by code point; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
 - Where terminals disagree about the width of a text (some emoji, half-width kana with voice marks, decomposed Hangul, [ambiguous characters](https://www.unicode.org/reports/tr11/)), a difference is a note, never a failure.
+- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 18 correct programs of unusual design; an earlier version blamed eleven of them.
 - A program that answers too slowly is reported as not tested.
 
 ## Results
@@ -89,6 +92,8 @@ The list was adjusted once and some rules changed along the way, so this is evid
 
 - It knows the screen, not your program. A bug that only shows after Enter is not found.
 - It needs one visible text input that echoes what is typed.
+- Not checked: Home and End, Ctrl-A, E, K and U, Up and Down in several rows, a long paste that wraps, Ctrl-W in text without spaces.
+- If the program starts others that leave its process group (`setsid`), those keep running after the test.
 - It assumes a UTF-8 locale and tells programs that the terminal is `xterm-256color`.
 - "Likely cause" is a guess from the numbers.
 - A pass means that these 36 checks passed in these two models, not that every terminal is fine.
@@ -101,4 +106,4 @@ The list was adjusted once and some rules changed along the way, so this is evid
 
 ## About
 
-Code, tests and texts were written with Claude, an AI. Every failure in the first table above was also confirmed in the raw output, in xterm.js and in the program's source. The built-in terminal is compared with xterm.js on 144 recorded sessions. It opens no network connection and collects nothing. Four Go libraries, for pseudo-terminals, Unicode and system calls. [Adding a case](CONTRIBUTING.md) is one small file. MIT license.
+Code, tests and texts were written with Claude, an AI. Every failure in the first table above was also confirmed in the raw output, in xterm.js and in the program's source. The built-in terminal is compared with xterm.js on 144 recorded sessions, and with xterm.js and tmux on 52 short sequences. It opens no network connection and collects nothing. Four Go libraries, for pseudo-terminals, Unicode and system calls. [Adding a case](CONTRIBUTING.md) is one small file. MIT license.

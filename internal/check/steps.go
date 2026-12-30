@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/lolpopach/widecheck/internal/term"
 )
 
 // step is one key press (or one write) and what the screen must show after it.
@@ -12,6 +14,8 @@ type step struct {
 	send   []string // one write each, 15 ms apart
 	text   string   // the input must show exactly this
 	before string   // the text left of the caret: gives its column
+	gone   string   // the row of the input must not show this any more
+	key    bool     // the step that gives the check its name; without any, all do
 	same   int      // the whole screen must equal the one after step same-1; 0 means no such check
 }
 
@@ -26,6 +30,7 @@ type kind struct {
 
 const (
 	left   = "\x1b[D"
+	right  = "\x1b[C"
 	del    = "\x1b[3~"
 	back   = "\x7f"
 	ctrlW  = "\x17"
@@ -90,14 +95,17 @@ var kinds = []kind{
 		}
 		for i := len(u) - 1; i > 0; i-- {
 			t := join(u[:i])
-			s = append(s, step{do: "typed " + join(u) + ", pressed Backspace " + times(len(u)-i), send: []string{back}, text: t, before: t, same: i})
+			s = append(s, step{do: "typed " + join(u) + ", pressed Backspace " + times(len(u)-i), send: []string{back}, text: t, before: t, same: i, key: true})
 		}
 		return
 	}},
-	{name: "left", about: "Left moves the cursor by one whole character", steps: func(u []string) []step {
+	{name: "left", about: "Left and Right move the cursor by one whole character", steps: func(u []string) []step {
 		s := []step{{do: "typed " + join(u), send: []string{join(u)}, text: join(u), before: join(u)}}
 		for i := len(u) - 1; i >= 0; i-- {
-			s = append(s, step{do: "typed " + join(u) + ", pressed Left " + times(len(u)-i), send: []string{left}, text: join(u), before: join(u[:i])})
+			s = append(s, step{do: "typed " + join(u) + ", pressed Left " + times(len(u)-i), send: []string{left}, text: join(u), before: join(u[:i]), key: true})
+		}
+		for i := range u {
+			s = append(s, step{do: "typed " + join(u) + ", moved to the start, pressed Right " + times(i+1), send: []string{right}, text: join(u), before: join(u[:i+1]), key: true})
 		}
 		return s
 	}},
@@ -107,26 +115,31 @@ var kinds = []kind{
 		return []step{
 			{do: "typed " + join(u), send: []string{join(u)}, text: join(u), before: join(u)},
 			{do: "typed " + join(u) + ", pressed Left once", send: []string{left}, text: join(u), before: a},
-			{do: "typed " + join(u) + ", pressed Left, typed x", send: []string{"x"}, text: a + "x" + b, before: a + "x"},
-			{do: "typed " + join(u) + ", pressed Left, typed x, pressed Backspace", send: []string{back}, text: join(u), before: a},
+			{do: "typed " + join(u) + ", pressed Left, typed x", send: []string{"x"}, text: a + "x" + b, before: a + "x", key: true},
+			{do: "typed " + join(u) + ", pressed Left, typed x, pressed Backspace", send: []string{back}, text: join(u), before: a, same: 2},
 		}
 	}},
 	{name: "delete", about: "Delete removes one whole character", steps: func(u []string) []step {
 		var l []string
-		for range u {
+		for range u[1:] {
 			l = append(l, left)
 		}
+		rest := join(u[1:])
 		return []step{
-			{do: "typed " + join(u), send: []string{join(u)}, text: join(u), before: join(u)},
-			{do: "typed " + join(u) + ", moved to the start", send: l, text: join(u), before: ""},
-			{do: "typed " + join(u) + ", moved to the start, pressed Delete", send: []string{del}, text: join(u[1:]), before: ""},
+			{do: "typed " + rest, send: []string{rest}, text: rest, before: rest},
+			{do: "typed " + rest + ", moved to the start", send: l, text: rest, before: ""},
+			{do: "typed " + rest + ", moved to the start, typed " + u[0], send: u[:1], text: join(u), before: u[0]},
+			{do: "typed " + rest + ", moved to the start, typed " + u[0] + ", pressed Left", send: []string{left}, text: join(u), before: ""},
+			{do: "typed " + rest + ", moved to the start, typed " + u[0] + ", pressed Left, pressed Delete", send: []string{del}, text: rest, before: "", same: 2, key: true},
 		}
 	}},
 	{name: "word", about: "Ctrl-W removes the last word, not part of a character", steps: func(u []string) []step {
 		i := slices.Index(u, " ") + 1
+		first := join(u[:i])
 		return []step{
-			{do: "typed " + join(u), send: []string{join(u)}, text: join(u), before: join(u)},
-			{do: "typed " + join(u) + ", pressed Ctrl-W", send: []string{ctrlW}, text: strings.TrimRight(join(u[:i]), " "), before: join(u[:i])},
+			{do: "typed " + first, send: []string{first}, text: strings.TrimRight(first, " "), before: first},
+			{do: "typed " + join(u), send: []string{join(u[i:])}, text: join(u), before: join(u)},
+			{do: "typed " + join(u) + ", pressed Ctrl-W", send: []string{ctrlW}, text: strings.TrimRight(first, " "), before: first, gone: join(u[i:]), same: 1, key: true},
 		}
 	}},
 	{name: "edge", about: "type past the right edge, then delete back"}, // see edge.go
@@ -175,8 +188,8 @@ func ascii(u []string) []string {
 // their own cursor as an inverse cell and hide the real one, which then stays
 // one column to the right, or somewhere else.
 type caret struct {
-	real  bool // the terminal cursor is there, off columns to the right
-	off   int  // -1, 0 or 1
+	real  bool // the terminal cursor is there, or beside it
+	off   int  // -1, 0 or 1: which side of the character
 	drawn bool // an inverse cell is there
 }
 
@@ -196,8 +209,24 @@ func (c caret) matches(control caret) bool {
 
 func caretAt(sn snapshot, x, y int) caret {
 	c := caret{drawn: drawnAt(sn, x, y)}
-	if sn.y == y && abs(sn.x-x) <= 1 {
-		c.real, c.off = true, sn.x-x
+	if sn.y != y {
+		return c
+	}
+	under, before := 1, 1 // widths of the characters on both sides
+	if x < len(sn.cells[y]) {
+		under = max(1, sn.cells[y][x].W)
+	}
+	if x > 1 && x <= len(sn.cells[y]) && sn.cells[y][x-1].W == 0 {
+		before = 2
+	}
+	switch d := sn.x - x; {
+	case d == 0:
+		c.real = true
+	case sn.hidden && !c.drawn: // it may mean nothing: the program draws a cursor in a way we do not know
+	case d == 1 || d == under:
+		c.real, c.off = true, 1
+	case d == -1 || d == -before:
+		c.real, c.off = true, -1
 	}
 	return c
 }
@@ -211,13 +240,28 @@ type outcome struct {
 	sameOK      bool
 	late        int // milliseconds the screen was wrong before it repaired itself
 	wantX, gotX int
-	gotY        int
+	y, gotY     int // y: the row of the input
 	died        string
 }
 
 // place is where the caret belongs after the given text.
 func (s *session) place(before string) (x, y int) {
-	return s.x0 + s.term.Model.Width(before), s.y0
+	return s.x0 + s.width(before), s.y0
+}
+
+// row finds the input when a list that opened above it has moved it: a row with
+// the same prompt that shows the text and has the cursor.
+func (s *session) row(sn snapshot, st step) int {
+	x := s.x0 + s.width(st.before)
+	if sn.shows(st.text, s.x0, s.y0) {
+		return s.y0
+	}
+	for y := range sn.cells {
+		if y != s.y0 && rowText(sn.cells[y][:s.x0]) == s.prompt && sn.shows(st.text, s.x0, y) && !caretAt(sn, x, y).none() {
+			return y
+		}
+	}
+	return s.y0
 }
 
 func drawnAt(sn snapshot, x, y int) bool {
@@ -234,12 +278,17 @@ func drawnAt(sn snapshot, x, y int) bool {
 func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 	var out []outcome
 	for i, st := range steps {
-		wx, wy := s.place(st.before)
+		wx, _ := s.place(st.before)
 		o := outcome{wantX: wx}
+		var typed []string
+		for _, x := range steps[:i+1] {
+			typed = append(typed, term.Clusters(x.text)...)
+		}
 		eval := func(sn snapshot) (textOK, sameOK, caretOK bool, c caret) {
-			textOK = sn.shows(st.text, s.x0, s.y0)
-			sameOK = st.same == 0 || sn.same(out[st.same-1].snap)
-			c = caretAt(sn, wx, wy)
+			o.y = s.row(sn, st)
+			textOK = sn.shows(st.text, s.x0, o.y) && (st.gone == "" || !strings.Contains(sn.from(s.x0, o.y), st.gone))
+			sameOK = st.same == 0 || s.restored(sn, out[st.same-1].snap, typed)
+			c = caretAt(sn, wx, o.y)
 			if control == nil {
 				return textOK, sameOK, c.matches(usual), c
 			}
@@ -247,10 +296,16 @@ func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 			return textOK || !k.textOK, sameOK || !k.sameOK, c.matches(k.caret), c
 		}
 		s.send(st.send...)
-		sn, _, late := s.await(func(sn snapshot) bool {
+		good := func(sn snapshot) bool {
 			t, same, c, _ := eval(sn)
 			return t && same && c
-		}, s.patience)
+		}
+		sn, _, late := s.await(good, s.patience)
+		if _, same, _, _ := eval(sn); !same && len(s.restless) == 0 && !s.dead() {
+			if s.watch(); len(s.restless) > 0 {
+				sn, _, late = s.await(good, s.patience)
+			}
+		}
 		o.snap, o.late = sn, int(late.Milliseconds())
 		o.textOK, o.sameOK, o.caretOK, o.caret = eval(sn)
 		o.gotX, o.gotY = sn.x, sn.y

@@ -39,9 +39,10 @@ type screen struct {
 type Term struct {
 	Cols, Rows int
 	Model      Model
-	// KeepCut keeps a wide character on screen when a program erases only its
-	// second column, as tmux does. xterm.js removes the whole character.
-	KeepCut bool
+	// Tmux follows tmux 3.6 where it differs from xterm.js: a full row keeps
+	// the cursor behind its last column, and a wide character stays on screen
+	// when only its second column is erased.
+	Tmux bool
 	// Reply receives answers to the program's questions (cursor position,
 	// device attributes, modes).
 	Reply func([]byte)
@@ -49,7 +50,8 @@ type Term struct {
 	Hidden         bool
 	BracketedPaste bool
 	AppCursor      bool
-	Clusters       bool // mode 2027 was turned on
+	Sync           bool // mode 2026: the program is in the middle of a redraw
+	legacy         bool // mode 2027 was turned off: count code points after all
 
 	main, alt   screen
 	s           *screen
@@ -65,8 +67,7 @@ type Term struct {
 	params  []byte
 	str     []byte
 	utf     []byte
-	lastPut struct{ x, y int }
-	canJoin bool
+	canJoin bool // the character left of the cursor was printed last
 }
 
 const (
@@ -92,7 +93,7 @@ func (t *Term) reset() {
 	t.c = cursor{charset: [2]byte{'B', 'B'}}
 	t.main.saved, t.alt.saved = t.c, t.c
 	t.top, t.bottom = 0, t.Rows-1
-	t.noWrap, t.insert, t.Hidden, t.BracketedPaste, t.AppCursor = false, false, false, false, false
+	t.noWrap, t.insert, t.Hidden, t.BracketedPaste, t.AppCursor, t.Sync, t.legacy = false, false, false, false, false, false, false
 	t.tabs = map[int]bool{}
 	for x := 8; x < t.Cols; x += 8 {
 		t.tabs[x] = true
@@ -113,6 +114,14 @@ func (t *Term) line() []Cell {
 		l[i] = blank
 	}
 	return l
+}
+
+// Widths is the width rule in force: Model, unless the program chose another.
+func (t *Term) Widths() Model {
+	if t.legacy {
+		return CodePoint
+	}
+	return t.Model
 }
 
 // Cursor returns the column and row. The column equals Cols when the last
@@ -229,10 +238,7 @@ func (t *Term) control(b byte) {
 	case '\n', 0x0b, 0x0c:
 		t.index()
 	case '\b':
-		if t.c.pending {
-			t.c.pending = false // the cursor stays on the last column, then steps back
-		}
-		t.move(max(0, t.c.x-1), t.c.y)
+		t.move(t.behind()-1, t.c.y)
 	case '\t':
 		t.tab(1)
 	case 0x0e:
@@ -256,7 +262,7 @@ func (t *Term) esc(b byte) {
 	case '7':
 		t.s.saved = t.c
 	case '8':
-		t.c = t.s.saved
+		t.restore(t.s.saved)
 	case 'D':
 		t.index()
 	case 'E':
@@ -266,8 +272,9 @@ func (t *Term) esc(b byte) {
 		if t.c.y == t.top {
 			t.scroll(-1)
 		} else {
-			t.move(t.c.x, max(0, t.c.y-1))
+			t.c.y = max(0, t.c.y-1)
 		}
+		t.leaveRow()
 	case 'H':
 		t.tabs[t.c.x] = true
 	case 'c':
@@ -280,8 +287,27 @@ func (t *Term) move(x, y int) {
 	t.canJoin = false
 }
 
-func (t *Term) index() {
+// behind is the column of the cursor; tmux counts a full row as one more.
+func (t *Term) behind() int {
+	if t.Tmux && t.c.pending {
+		return t.Cols
+	}
+	return t.c.x
+}
+
+// leaveRow is what a line feed does to a cursor that waits behind a full row.
+func (t *Term) leaveRow() {
 	t.canJoin = false
+	t.c.pending = t.c.pending && t.Tmux
+}
+
+func (t *Term) restore(c cursor) {
+	t.c = c
+	t.c.pending, t.canJoin = false, false
+}
+
+func (t *Term) index() {
+	t.leaveRow()
 	if t.c.y == t.bottom {
 		t.scroll(1)
 	} else if t.c.y < t.Rows-1 {
@@ -305,6 +331,9 @@ func (t *Term) shiftLines(top, n int) {
 }
 
 func (t *Term) tab(n int) {
+	if t.c.pending && n > 0 {
+		return
+	}
 	x := t.c.x
 	for ; n > 0; n-- {
 		for x++; x < t.Cols-1 && !t.tabs[x]; x++ {
@@ -320,6 +349,12 @@ func (t *Term) tab(n int) {
 const graphics = "◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·"
 
 func (t *Term) print(r rune) {
+	if r >= 0x80 && r < 0xa0 { // xterm.js obeys these control characters, tmux does not
+		if !t.Tmux {
+			t.esc(byte(r - 0x40))
+		}
+		return
+	}
 	if t.c.charset[t.c.shift] == '0' && r >= '`' && r <= '~' {
 		r = []rune(graphics)[r-'`']
 	}
@@ -329,29 +364,40 @@ func (t *Term) print(r rune) {
 	t.put(string(r), RuneWidth(r))
 }
 
-// join adds r to the character printed just before it, if the model says both
-// form one character.
+// maxCell keeps a flood of combining marks from growing one cell without end.
+// The longest emoji sequences need about 40 bytes.
+const maxCell = 128
+
+// join adds r to the character left of the cursor, if the model says both form
+// one character. A mark joins it wherever the cursor came from, as in tmux;
+// xterm.js gives a mark its own column after a cursor or colour sequence.
 func (t *Term) join(r rune) bool {
 	w := RuneWidth(r)
-	if !t.canJoin {
+	x, y := t.c.x-1, t.c.y
+	if t.c.pending {
+		x = t.c.x
+	}
+	if x >= 0 && t.s.rows[y][x].W == 0 {
+		x--
+	}
+	if x < 0 || !t.canJoin && (w > 0 || t.s.rows[y][x].S == " ") {
 		return w == 0
 	}
-	x, y := t.lastPut.x, t.lastPut.y
 	c := &t.s.rows[y][x]
-	if w == 0 && t.Model == CodePoint {
-		c.S += string(r)
+	if w > 0 && (t.Widths() == CodePoint || w == 1 && r < 0x300) {
+		return false
+	}
+	if t.Widths() == Cluster && len(Clusters(c.S+string(r))) > 1 {
+		return w == 0
+	}
+	if len(c.S)+utf8.RuneLen(r) > maxCell {
 		return true
 	}
-	if t.Model == CodePoint || (w > 0 && RuneWidth(r) == 1 && r < 0x300) || len(Clusters(c.S+string(r))) > 1 {
-		return w == 0
-	}
 	c.S += string(r)
-	if n := clusterWidth(c.S); n > c.W && c.W == 1 { // a variation selector made it wide
-		if x+1 < t.Cols {
-			s := c.S
-			t.move(x, y)
-			t.put(s, n)
-		}
+	if n := clusterWidth(c.S); t.Widths() == Cluster && n > c.W && c.W == 1 && x+1 < t.Cols { // a variation selector made it wide
+		s := c.S
+		t.move(x, y)
+		t.put(s, n)
 	}
 	return true
 }
@@ -361,10 +407,15 @@ func (t *Term) put(s string, w int) {
 		return
 	}
 	if t.c.pending || t.c.x+w > t.Cols {
-		if t.noWrap {
+		switch {
+		case t.noWrap && w > 1:
+			return
+		case t.noWrap:
 			t.c.pending = false
-			t.c.x = t.Cols - w
-		} else {
+		default:
+			if !t.c.pending && !t.Tmux { // a wide character leaves the last column empty
+				t.erase(t.c.y, t.c.x, t.Cols)
+			}
 			t.c.x, t.c.pending = 0, false
 			t.index()
 		}
@@ -380,9 +431,9 @@ func (t *Term) put(s string, w int) {
 	if w == 2 {
 		row[x+1] = Cell{"", 0, t.c.inverse}
 	}
-	t.lastPut.x, t.lastPut.y, t.canJoin, t.last = x, y, true, s
+	t.canJoin, t.last = true, s
 	if x+w >= t.Cols {
-		t.c.x, t.c.pending = t.Cols-1, true
+		t.c.x, t.c.pending = t.Cols-1, !(t.noWrap && t.Tmux)
 	} else {
 		t.c.x = x + w
 	}
@@ -402,7 +453,7 @@ func (t *Term) erase(y, from, to int) {
 	if from >= to {
 		return
 	}
-	if t.KeepCut && row[from].W == 0 {
+	if t.Tmux && row[from].W == 0 {
 		if from++; from >= to {
 			return
 		}
@@ -462,32 +513,40 @@ func (t *Term) csi(final byte) {
 		t.csiPrivate(private, inter, final, a)
 		return
 	}
+	if t.c.pending && strings.ContainsRune("X@P", rune(final)) {
+		if t.Tmux {
+			return
+		}
+		t.c.pending = false
+	}
 	x, y := t.c.x, t.c.y
 	row0, rowMax := 0, t.Rows-1
 	if t.c.origin {
 		row0, rowMax = t.top, t.bottom
 	}
 	switch final {
-	case 'A':
+	case 'A', 'F':
 		lim := 0
 		if y >= t.top {
 			lim = t.top
 		}
+		if final == 'F' {
+			x = 0
+		}
 		t.move(x, max(y-n, lim))
-	case 'B', 'e':
+	case 'B', 'e', 'E':
 		lim := t.Rows - 1
 		if y <= t.bottom {
 			lim = t.bottom
+		}
+		if final == 'E' {
+			x = 0
 		}
 		t.move(x, min(y+n, lim))
 	case 'C', 'a':
 		t.move(x+n, y)
 	case 'D':
-		t.move(x-n, y)
-	case 'E':
-		t.move(0, min(y+n, t.bottom))
-	case 'F':
-		t.move(0, max(y-n, t.top))
+		t.move(t.behind()-n, y)
 	case 'G', '`':
 		t.move(n-1, y)
 	case 'd':
@@ -501,7 +560,9 @@ func (t *Term) csi(final byte) {
 	case 'J':
 		switch a[0] {
 		case 0:
-			t.erase(y, x, t.Cols)
+			if !t.c.pending {
+				t.erase(y, x, t.Cols)
+			}
 			for i := y + 1; i < t.Rows; i++ {
 				t.erase(i, 0, t.Cols)
 			}
@@ -539,7 +600,9 @@ func (t *Term) csi(final byte) {
 				n = -n
 			}
 			t.shiftLines(y, n)
-			t.move(0, y)
+			if !t.Tmux {
+				t.move(0, y)
+			}
 		}
 	case 'S':
 		t.scroll(min(n, t.Rows))
@@ -548,7 +611,7 @@ func (t *Term) csi(final byte) {
 	case 'b':
 		if t.last != "" {
 			for i := 0; i < min(n, t.Cols*t.Rows); i++ {
-				t.put(t.last, t.Model.Width(t.last))
+				t.put(t.last, t.Widths().Width(t.last))
 			}
 		}
 	case 'g':
@@ -583,7 +646,7 @@ func (t *Term) csi(final byte) {
 	case 's':
 		t.s.saved = t.c
 	case 'u':
-		t.c = t.s.saved
+		t.restore(t.s.saved)
 	case 't':
 		if a[0] == 18 {
 			t.Reply(fmt.Appendf(nil, "\x1b[8;%d;%dt", t.Rows, t.Cols))
@@ -650,10 +713,10 @@ func (t *Term) mode(m int) int {
 	case 2004:
 		return is(t.BracketedPaste)
 	case 2026:
-		return 2
+		return is(t.Sync)
 	case 2027:
 		if t.Model == Cluster {
-			return is(t.Clusters)
+			return is(!t.legacy)
 		}
 	}
 	return 0
@@ -684,18 +747,20 @@ func (t *Term) setMode(m int, on bool) {
 			t.s = &t.main
 		}
 		if m == 1049 && !on {
-			t.c = t.main.saved
+			t.restore(t.main.saved)
 		}
 		t.canJoin = false
 	case 1048:
 		if on {
 			t.s.saved = t.c
 		} else {
-			t.c = t.s.saved
+			t.restore(t.s.saved)
 		}
 	case 2004:
 		t.BracketedPaste = on
+	case 2026:
+		t.Sync = on
 	case 2027:
-		t.Clusters = on
+		t.legacy = !on && t.Model == Cluster
 	}
 }

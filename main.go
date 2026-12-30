@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -13,12 +14,15 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lolpopach/widecheck/internal/check"
 	"github.com/lolpopach/widecheck/internal/term"
@@ -58,7 +62,22 @@ The run:
   --version
 `
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	stopOnSignal()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// stopOnSignal ends the tested programs when widecheck is interrupted. They have
+// terminals of their own, so Ctrl-C does not reach them.
+func stopOnSignal() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		s := (<-c).(syscall.Signal)
+		check.Stop()
+		os.Exit(128 + int(s))
+	}()
+}
 
 func run(args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("widecheck", flag.ContinueOnError)
@@ -238,10 +257,19 @@ func tracer(dir string, stderr io.Writer) func(string, []byte) {
 }
 
 func printJSON(w io.Writer, v any) {
-	e := json.NewEncoder(w)
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	e.SetIndent("", "  ")
 	e.Encode(v)
+	// JSON allows these control characters as they are, but some terminals obey them.
+	io.WriteString(w, controls.ReplaceAllStringFunc(b.String(), func(c string) string {
+		if c == "\n" {
+			return c
+		}
+		r, _ := utf8.DecodeRuneInString(c)
+		return fmt.Sprintf(`\u%04x`, r)
+	}))
 }
 
 func trim(rows []string) []string {

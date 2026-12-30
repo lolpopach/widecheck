@@ -1,6 +1,7 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -56,7 +57,10 @@ type session struct {
 	exit string
 	keys chan string // written by a goroutine: a program that stops reading must not stop us
 
-	x0, y0   int // where typed text appears
+	x0, y0   int          // where typed text appears
+	prompt   string       // what is left of it
+	margins  map[int]bool // columns where rows after the first begin, learned from ASCII
+	restless map[int]bool // rows that change without any key: clocks, spinners
 	patience time.Duration
 	slowest  time.Duration // longest wait for a screen that then was right
 }
@@ -88,8 +92,8 @@ func fallbackLocale(goos string) string {
 }
 
 func start(app App, m term.Model) (*session, error) {
-	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, done: make(chan struct{}), keys: make(chan string, 4096)}
-	s.term.KeepCut = m == term.CodePoint
+	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, margins: map[int]bool{}, restless: map[int]bool{}, done: make(chan struct{}), keys: make(chan string, 4096)}
+	s.term.Tmux = m == term.CodePoint
 	s.cmd = exec.Command(app.Command[0], app.Command[1:]...)
 	s.cmd.Dir = app.Dir
 	env := app.Env
@@ -112,10 +116,19 @@ func start(app App, m term.Model) (*session, error) {
 		return nil, fmt.Errorf("cannot start %s: %w", app.Command[0], err)
 	}
 	s.pty = f
+	if !live.add(s) {
+		s.close()
+		return nil, errors.New("widecheck is stopping")
+	}
 	s.term.Reply = func(b []byte) { s.write(string(b)) }
 	go func() {
-		for k := range s.keys {
-			io.WriteString(f, k)
+		for {
+			select {
+			case k := <-s.keys:
+				io.WriteString(f, k)
+			case <-s.done:
+				return
+			}
 		}
 	}()
 	go s.read()
@@ -163,7 +176,44 @@ func (s *session) dead() bool {
 	}
 }
 
+// sessions are the programs that run now.
+type sessions struct {
+	mu      sync.Mutex
+	all     map[*session]bool
+	stopped bool
+}
+
+var live = sessions{all: map[*session]bool{}}
+
+func (l *sessions) add(s *session) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.stopped {
+		l.all[s] = true
+	}
+	return !l.stopped
+}
+
+// Stop ends every program that was started and lets no new one start.
+func Stop() {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	live.stopped = true
+	for s := range live.all {
+		syscall.Kill(-s.cmd.Process.Pid, syscall.SIGHUP)
+	}
+	time.Sleep(100 * time.Millisecond)
+	for s := range live.all {
+		syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
+	}
+}
+
 func (s *session) close() {
+	defer func() {
+		live.mu.Lock()
+		delete(live.all, s)
+		live.mu.Unlock()
+	}()
 	pid := s.cmd.Process.Pid // the leader of its own process group
 	if !s.dead() {
 		syscall.Kill(-pid, syscall.SIGHUP) // what a closing terminal window sends
@@ -184,7 +234,18 @@ func (s *session) snap() (snapshot, time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	x, y := s.term.Cursor()
-	return snapshot{s.term.Grid(), x, y, s.term.Hidden}, time.Since(s.last)
+	idle := time.Since(s.last)
+	if s.term.Sync && idle < time.Second { // in the middle of a redraw; terminals stop waiting after about a second
+		idle = 0
+	}
+	return snapshot{s.term.Grid(), x, y, s.term.Hidden}, idle
+}
+
+// width is the number of columns of a text in the terminal of this session.
+func (s *session) width(text string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.term.Widths().Width(text)
 }
 
 func (s *session) send(chunks ...string) {
@@ -272,10 +333,47 @@ func (sn snapshot) from(x, y int) string {
 	return rowText(sn.cells[y][x:])
 }
 
+var digits = regexp.MustCompile(`[0-9]+`)
+
+// restored reports whether the screen looks as it did in ref. A row counts if
+// it holds the input or some of the typed characters. Numbers do not count, nor
+// do rows that change by themselves: clocks and counters are not leftovers.
+func (s *session) restored(sn, ref snapshot, typed []string) bool {
+	for y := range sn.cells {
+		a, b := digits.ReplaceAllString(rowText(sn.cells[y]), "0"), digits.ReplaceAllString(rowText(ref.cells[y]), "0")
+		if a == b || s.restless[y] && y != sn.y {
+			continue
+		}
+		if y == sn.y || y == ref.y || y == s.y0 {
+			return false
+		}
+		for _, c := range typed {
+			if c != " " && strings.Count(a, c) != strings.Count(b, c) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// watch looks for rows that change while no key is pressed.
+func (s *session) watch() {
+	a, _ := s.snap()
+	time.Sleep(1100 * time.Millisecond)
+	b, _ := s.snap()
+	for y := range a.cells {
+		if rowText(a.cells[y]) != rowText(b.cells[y]) {
+			s.restless[y] = true
+		}
+	}
+}
+
 // shows reports whether exactly want is at column x: the text matches and no
 // leftover letter follows it.
-func (sn snapshot) shows(want string, x, y int) bool {
-	got, want := norm.NFC.String(sn.from(x, y)), norm.NFC.String(want)
+func (sn snapshot) shows(want string, x, y int) bool { return sn.showsAs(norm.NFC, want, x, y) }
+
+func (sn snapshot) showsAs(form norm.Form, want string, x, y int) bool {
+	got, want := form.String(sn.from(x, y)), form.String(want)
 	rest, ok := strings.CutPrefix(got+strings.Repeat(" ", 4), want)
 	if !ok {
 		return false
@@ -310,8 +408,9 @@ func open(app App, m term.Model) (*session, error) {
 	screen, changed := "", begin
 	for { // ready: reads keys itself, has drawn something, and the screen has stopped changing
 		sn, _ := s.snap()
-		if t := strings.Join(sn.text(), "\n"); t != screen {
-			screen, changed = t, time.Now()
+		last := screen
+		if screen = strings.Join(sn.text(), "\n"); digits.ReplaceAllString(screen, "0") != digits.ReplaceAllString(last, "0") {
+			changed = time.Now()
 		}
 		raw, seen := rawMode(s.pty), !sn.empty()
 		if app.Ready != "" {
@@ -361,6 +460,7 @@ func open(app App, m term.Model) (*session, error) {
 		if !good {
 			return fail(sn, "typed %q but Backspace did not remove it", probe)
 		}
+		s.prompt = rowText(sn.cells[s.y0][:s.x0])
 		// Programs that start slowly often still draw things above the input.
 		if !slow || i > 0 && x == s.x0 && y == s.y0 {
 			break

@@ -62,9 +62,9 @@ func TestSameAsXterm(t *testing.T) {
 	t.Logf("%d streams compared, %d skipped", len(all)-skipped, skipped)
 }
 
-func TestKeepCut(t *testing.T) {
+func TestCutLikeTmux(t *testing.T) {
 	tm := New(10, 2, CodePoint)
-	tm.KeepCut = true
+	tm.Tmux = true
 	tm.Write([]byte("한a\x1b[2G\x1b[K"))
 	if got := text(tm.Grid()[0]); got != "한" {
 		t.Errorf("got %q", got)
@@ -117,17 +117,66 @@ func TestScreen(t *testing.T) {
 	}
 }
 
+func TestModes(t *testing.T) {
+	var reply string
+	tm := New(10, 2, Cluster)
+	tm.Reply = func(b []byte) { reply = string(b) }
+	width := func(s string) int {
+		tm.Write([]byte("\r\x1b[K" + s))
+		x, _ := tm.Cursor()
+		return x
+	}
+	for _, c := range []struct {
+		set, ask, want string
+		width          int
+	}{
+		{"", "2027", "2027;1$y", 2},
+		{"\x1b[?2027l", "2027", "2027;2$y", 4},
+		{"\x1b[?2027h", "2027", "2027;1$y", 2},
+		{"\x1b[?2026h", "2026", "2026;1$y", 2},
+		{"\x1b[?2026l", "2026", "2026;2$y", 2},
+		{"\x1b[?2027l\x1bc", "2027", "2027;1$y", 2},
+	} {
+		tm.Write([]byte(c.set + "\x1b[?" + c.ask + "$p"))
+		if n := width("👩\u200d💻"); reply != "\x1b[?"+c.want || n != c.width {
+			t.Errorf("after %q: reply %q, want %q; width %d, want %d", c.set, reply, c.want, n, c.width)
+		}
+	}
+	if tm = New(10, 2, CodePoint); tm.mode(2027) != 0 {
+		t.Error("a terminal that counts code points must not claim mode 2027")
+	}
+}
+
+func TestMarksDoNotPileUp(t *testing.T) {
+	for _, m := range []Model{CodePoint, Cluster} {
+		tm := New(10, 2, m)
+		tm.Write([]byte("a" + strings.Repeat("\u0301", 100000) + "👨\u200d👩\u200d👧\u200d👦"))
+		if n := len(strings.Join(rowsOf(tm), "")); n > 300 || !strings.Contains(rowsOf(tm)[0], "👨\u200d👩\u200d👧\u200d👦") {
+			t.Errorf("%v: %d bytes on the screen", m, n)
+		}
+	}
+}
+
+func rowsOf(tm *Term) (rows []string) {
+	for _, r := range tm.Grid() {
+		rows = append(rows, text(r))
+	}
+	return
+}
+
 // Whatever a program prints, the emulator must not crash or break its grid.
 func FuzzWrite(f *testing.F) {
 	for _, s := range []string{"한\x1b[2G\x1b[K", "\x1b[5;2r\x1b[L\x1b[M", "\x1b[?1049h\x1b[4h한글\x1b[3P", "👩\u200d💻\x1b[b", "\x1b]11;?\x07\x1bP\x1b\\"} {
-		f.Add([]byte(s), true)
+		f.Add([]byte(s), true, false)
+		f.Add([]byte(s), false, true)
 	}
-	f.Fuzz(func(t *testing.T, b []byte, cluster bool) {
+	f.Fuzz(func(t *testing.T, b []byte, cluster, tmux bool) {
 		m := CodePoint
 		if cluster {
 			m = Cluster
 		}
 		tm := New(7, 3, m)
+		tm.Tmux = tmux
 		tm.Write(b)
 		x, y := tm.Cursor()
 		if x < 0 || x > 7 || y < 0 || y >= 3 {
@@ -138,6 +187,14 @@ func FuzzWrite(f *testing.F) {
 				t.Fatal("row length", len(r))
 			}
 			for x, c := range r {
+				for _, r := range c.S {
+					if r < 0x20 || r >= 0x7f && r < 0xa0 {
+						t.Fatalf("control character %U in a cell", r)
+					}
+				}
+				if len(c.S) > maxCell {
+					t.Fatal("cell grew to", len(c.S))
+				}
 				if c.W == 0 && (x == 0 || r[x-1].W != 2) || c.W == 2 && (x == 6 || r[x+1].W != 0) {
 					t.Fatalf("half a character at %d in %+v", x, r)
 				}
