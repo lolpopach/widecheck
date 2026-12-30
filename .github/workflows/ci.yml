@@ -21,7 +21,8 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go test ./internal/term -run '^$' -fuzz FuzzWrite -fuzztime 20s
-      - name: A shell must pass
+      # Not bash: 5.3 shows broken characters when their bytes arrive in two reads (ko-split, zh-split).
+      - name: A correct program must pass
         uses: ./
         with:
-          command: bash --norc
+          command: node -i
