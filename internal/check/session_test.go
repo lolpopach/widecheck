@@ -1,6 +1,26 @@
 package check
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/lolpopach/widecheck/internal/term"
+)
+
+// The ASCII text must be one that a program could treat like the real one.
+func TestControlTextHasTheSameShape(t *testing.T) {
+	for text, want := range map[string]string{
+		"README를": "READMEa", "ＡＢＣ１２３": "ABC123", "테스트 실행": "abc de", "报错了，怎么办？": "abcdefgh", "가a나": "bac", "𠮷野家": "abc",
+	} {
+		u := term.Clusters(text)
+		if got := strings.Join(ascii(u), ""); got != want {
+			t.Errorf("%s became %s, want %s", text, got, want)
+		}
+		if n := len(long(u)); n != len(text) {
+			t.Errorf("%s: %d letters for %d bytes", text, n, len(text))
+		}
+	}
+}
 
 func TestLocale(t *testing.T) {
 	for _, c := range []struct {

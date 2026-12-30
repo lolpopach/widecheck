@@ -157,6 +157,18 @@ func TestMarksDoNotPileUp(t *testing.T) {
 	}
 }
 
+func TestStyle(t *testing.T) {
+	tm := New(10, 1, CodePoint)
+	tm.Write([]byte("a\x1b[02mb\x1b[22mc\x1b[38;5;7;2md\x1b[39me\x1b[me\x1b[7;90mf\x1b[00;48;2;2;2;2mg\x1b[38:5:240mh\x1b[0m"))
+	var got []string
+	for _, c := range tm.Grid()[0] {
+		got = append(got, c.Style)
+	}
+	if s := strings.Join(got, "|"); s != "| faint||38;5;7 faint| faint||90||38:5:240|" {
+		t.Error(s)
+	}
+}
+
 func rowsOf(tm *Term) (rows []string) {
 	for _, r := range tm.Grid() {
 		rows = append(rows, text(r))

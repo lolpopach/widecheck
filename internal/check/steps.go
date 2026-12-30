@@ -191,7 +191,7 @@ func ascii(u []string) []string {
 		}
 		for {
 			out[i] = string(rune('a' + n%23)) // never x, y or z: they are typed as markers
-			if n++; n > 23 || !slices.Contains(out[:i], out[i]) {
+			if n++; n > 23 || !slices.Contains(out[:i], out[i]) && !slices.Contains(u, out[i]) {
 				break
 			}
 		}
