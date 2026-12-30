@@ -97,6 +97,8 @@ The list was adjusted once and some rules changed along the way, so this is evid
 - Not checked: Home and End, Ctrl-A, E, K and U, Up and Down in several rows, a long paste that wraps, Ctrl-W in text without spaces.
 - It ends the program without saving. An editor may then leave a recovery file with the test text in the current folder, as pico does, so run editors in an empty folder.
 - Left or Right that passes several wide characters at once is a note, because some editors move by words. So is a program that draws other characters in place of wide ones.
+- If a program hides the terminal cursor, draws its own and leaves the real one elsewhere, a wrong cursor column is only a note.
+- An input that cuts long text at a number of bytes is "not tested", even when it cuts a character in half.
 - If the program starts others that leave its process group (`setsid`), those keep running after the test.
 - It assumes a UTF-8 locale and tells programs that the terminal is `xterm-256color`.
 - "Likely cause" is a guess from the numbers.

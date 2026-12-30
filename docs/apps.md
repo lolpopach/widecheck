@@ -30,4 +30,4 @@ Note: terminals disagree about the text, or the terminal cursor is one column be
 
 Separate scripts, without widecheck, gave the same findings in all four programs. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.
 
-Outside the table: the sqlite3 that comes with macOS (3.54.0, with libedit) puts the cursor between the two columns of 다 when that is typed in front of other text. It moves back one column over a character that takes two. tmux shows the same place. `widecheck --case ko-delete -- /usr/bin/sqlite3`
+Outside the table: the sqlite3 that comes with macOS (3.54.0, with libedit) puts the cursor between the two columns of 시 when 다 is typed in front of `시 해줘`. It moves back one column over a character that takes two. tmux shows the same place. `widecheck --case ko-delete -- /usr/bin/sqlite3`
