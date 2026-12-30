@@ -17,6 +17,7 @@ type Cell struct {
 	S       string
 	W       int
 	Inverse bool
+	Style   string // text colour and faintness, as written
 }
 
 var blank = Cell{S: " ", W: 1}
@@ -25,6 +26,8 @@ type cursor struct {
 	x, y    int
 	pending bool // the last column was written; the next character wraps
 	inverse bool
+	faint   bool
+	colour  string
 	origin  bool
 	charset [2]byte
 	shift   int
@@ -387,11 +390,11 @@ func (t *Term) join(r rune) bool {
 	if w > 0 && (t.Widths() == CodePoint || w == 1 && r < 0x300) {
 		return false
 	}
-	if t.Widths() == Cluster && len(Clusters(c.S+string(r))) > 1 {
+	if len(c.S)+utf8.RuneLen(r) > maxCell {
 		return w == 0
 	}
-	if len(c.S)+utf8.RuneLen(r) > maxCell {
-		return true
+	if t.Widths() == Cluster && len(Clusters(c.S+string(r))) > 1 {
+		return w == 0
 	}
 	c.S += string(r)
 	if n := clusterWidth(c.S); t.Widths() == Cluster && n > c.W && c.W == 1 && x+1 < t.Cols { // a variation selector made it wide
@@ -427,9 +430,13 @@ func (t *Term) put(s string, w int) {
 	}
 	t.split(row, x)
 	t.split(row, x+w)
-	row[x] = Cell{s, w, t.c.inverse}
+	style := t.c.colour
+	if t.c.faint {
+		style += " faint"
+	}
+	row[x] = Cell{s, w, t.c.inverse, style}
 	if w == 2 {
-		row[x+1] = Cell{"", 0, t.c.inverse}
+		row[x+1] = Cell{"", 0, t.c.inverse, style}
 	}
 	t.canJoin, t.last = true, s
 	if x+w >= t.Cols {
@@ -657,16 +664,30 @@ func (t *Term) csi(final byte) {
 func (t *Term) sgr(p string) {
 	f := strings.Split(p, ";")
 	for i := 0; i < len(f); i++ {
-		switch f[i] {
-		case "", "0", "00", "27":
-			t.c.inverse = false
-		case "7", "07":
-			t.c.inverse = true
-		case "38", "48", "58": // skip the colour, whose numbers may look like 7
+		from := i
+		switch c := strings.TrimLeft(f[i], "0"); c {
+		case "": // 0 or nothing
+			t.c.inverse, t.c.faint, t.c.colour = false, false, ""
+		case "2":
+			t.c.faint = true
+		case "22":
+			t.c.faint = false
+		case "7", "27":
+			t.c.inverse = c == "7"
+		case "39":
+			t.c.colour = ""
+		case "38", "48", "58": // a colour in several numbers, which may look like 7
 			if i+1 < len(f) && f[i+1] == "5" {
 				i += 2
 			} else if i+1 < len(f) && f[i+1] == "2" {
 				i += 4
+			}
+			if c == "38" {
+				t.c.colour = strings.Join(f[from:min(i+1, len(f))], ";")
+			}
+		default:
+			if n, _ := strconv.Atoi(c); n >= 30 && n < 38 || n >= 90 && n < 98 || strings.HasPrefix(c, "38:") {
+				t.c.colour = c
 			}
 		}
 	}

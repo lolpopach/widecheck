@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/lolpopach/widecheck/internal/term"
 )
@@ -17,6 +21,7 @@ type step struct {
 	gone   string   // the row of the input must not show this any more
 	key    bool     // the step that gives the check its name; without any, all do
 	same   int      // the whole screen must equal the one after step same-1; 0 means no such check
+	last   string   // the only character left was deleted: the input must not begin with it any more
 }
 
 // Kind is a way of typing. The same steps run with ASCII letters first; what
@@ -93,10 +98,11 @@ var kinds = []kind{
 			t := join(u[:i+1])
 			s = append(s, step{do: "typed " + t, send: u[i : i+1], text: t, before: t})
 		}
-		for i := len(u) - 1; i > 0; i-- {
+		for i := len(u) - 1; i >= 0; i-- {
 			t := join(u[:i])
 			s = append(s, step{do: "typed " + join(u) + ", pressed Backspace " + times(len(u)-i), send: []string{back}, text: t, before: t, same: i, key: true})
 		}
+		s[len(s)-1].last = u[0]
 		return
 	}},
 	{name: "left", about: "Left and Right move the cursor by one whole character", steps: func(u []string) []step {
@@ -169,7 +175,8 @@ func kindOf(name string) *kind {
 	return nil
 }
 
-// ascii gives the control text: the same number of characters, all letters.
+// ascii gives the control text: as many characters in the same shape. ASCII
+// letters stay, Ａ becomes A, and the other characters become small letters.
 func ascii(u []string) []string {
 	out := make([]string, len(u))
 	n := 0
@@ -178,8 +185,32 @@ func ascii(u []string) []string {
 			out[i] = " "
 			continue
 		}
-		out[i] = string(rune('a' + n%23)) // never x, y or z: they are typed as markers
-		n++
+		if r := []rune(norm.NFKC.String(c)); len(r) == 1 && r[0] < 0x80 && (unicode.IsLetter(r[0]) || unicode.IsDigit(r[0])) {
+			out[i] = string(r)
+			continue
+		}
+		for {
+			out[i] = string(rune('a' + n%23)) // never x, y or z: they are typed as markers
+			if n++; n > 23 || !slices.Contains(out[:i], out[i]) {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// long is a control text with as many letters as the text has bytes: some
+// programs treat long text differently.
+func long(u []string) []string {
+	var out []string
+	for i, c := range u {
+		for range len(c) {
+			if c == " " {
+				out = append(out, c)
+			} else {
+				out = append(out, string(rune('a'+(i*7+len(out))%23)))
+			}
+		}
 	}
 	return out
 }
@@ -235,6 +266,7 @@ func caretAt(sn snapshot, x, y int) caret {
 type outcome struct {
 	snap        snapshot
 	textOK      bool
+	seen        bool // the text left of the caret is there, so the caret has a place
 	caret       caret
 	caretOK     bool
 	sameOK      bool
@@ -286,7 +318,11 @@ func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 		}
 		eval := func(sn snapshot) (textOK, sameOK, caretOK bool, c caret) {
 			o.y = s.row(sn, st)
-			textOK = sn.shows(st.text, s.x0, o.y) && (st.gone == "" || !strings.Contains(sn.from(s.x0, o.y), st.gone))
+			o.seen = sn.begins(st.before, s.x0, o.y)
+			textOK = sn.shows(st.text, s.x0, o.y) && (st.gone == "" || !strings.Contains(sn.plain(s.x0, o.y), st.gone))
+			if st.last != "" { // a placeholder may be back
+				textOK = !sn.begins(st.last, s.x0, o.y) && !sn.begins(string(utf8.RuneError), s.x0, o.y)
+			}
 			sameOK = st.same == 0 || s.restored(sn, out[st.same-1].snap, typed)
 			c = caretAt(sn, wx, o.y)
 			if control == nil {
@@ -295,7 +331,7 @@ func (s *session) run(steps []step, control []outcome, usual caret) []outcome {
 				return textOK, sameOK, c.matches(usual) && (usual.none() || c.exact() == usual.exact() || c.drawn), c
 			}
 			k := control[i]
-			return textOK || !k.textOK, sameOK || !k.sameOK, c.matches(k.caret), c
+			return textOK || !k.textOK, sameOK || !k.sameOK, c.matches(k.caret) || !k.seen || !o.seen, c
 		}
 		s.send(st.send...)
 		good := func(sn snapshot) bool {

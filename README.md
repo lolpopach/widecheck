@@ -39,7 +39,7 @@ In CI, `--json` prints a [documented report](docs/json.md). Exit status 1 means 
     command: ./my-app
 ```
 
-A shell runs `command`. Do not build it from pull request titles, branch names or other text that strangers can write.
+The options `before`, `ready`, `start`, `lang`, `case`, `cases`, `size`, `jobs` and `verbose` are inputs too. A shell runs `command`. Do not build it from pull request titles, branch names or other text that strangers can write.
 
 ## What it checks
 
@@ -47,10 +47,11 @@ Typing character by character, whole words in one write, characters cut between 
 
 ## How it avoids wrong accusations
 
-- Every case first runs with plain ASCII letters in your program. What already fails there is reported as not tested.
+- Every case first runs with ASCII text of the same shape in your program: as many characters, capital letters where the text has them, and as many bytes when that could matter. What already fails there is reported as not tested.
+- A failure needs evidence of a mistake with widths or characters: the cursor stands at the number of characters, bytes or UTF-16 units, or between the two columns of a character; a character is cut; part of a deleted one stays; the text is printed twice; the program ends. Text that is complete but different (small letters, a placeholder, a suggestion) is a note, because the program may mean it.
 - A failure must happen again in the same way in a second fresh process, and also show up in a third one with a different terminal model. One model follows tmux and counts width by code point; the other counts whole [grapheme clusters](https://www.unicode.org/reports/tr29/), as Ghostty does.
 - Where terminals disagree about the width of a text (some emoji, half-width kana with voice marks, decomposed Hangul, [ambiguous characters](https://www.unicode.org/reports/tr11/)), a difference is a note, never a failure.
-- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 19 correct programs of unusual design; earlier versions blamed twelve of them.
+- When a difference has another possible explanation, such as an input limited to a number of bytes, it is not counted. Missing a bug is better than blaming a correct program. The tests hold 46 correct programs of unusual design; earlier versions blamed 31 of them.
 - A program that answers too slowly is reported as not tested.
 
 ## Results
@@ -94,6 +95,8 @@ The list was adjusted once and some rules changed along the way, so this is evid
 - It knows the screen, not your program. A bug that only shows after Enter is not found.
 - It needs one visible text input that echoes what is typed.
 - Not checked: Home and End, Ctrl-A, E, K and U, Up and Down in several rows, a long paste that wraps, Ctrl-W in text without spaces.
+- It ends the program without saving. An editor may then leave a recovery file with the test text in the current folder, as pico does, so run editors in an empty folder.
+- Left or Right that passes several wide characters at once is a note, because some editors move by words. So is a program that draws other characters in place of wide ones.
 - If the program starts others that leave its process group (`setsid`), those keep running after the test.
 - It assumes a UTF-8 locale and tells programs that the terminal is `xterm-256color`.
 - "Likely cause" is a guess from the numbers.

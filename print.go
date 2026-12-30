@@ -35,20 +35,26 @@ func (p *printer) paint(code, s string) string {
 	return "\x1b[" + code + "m" + s + "\x1b[0m"
 }
 
+// line writes text that has gone through clean, and the colours of paint.
 func (p *printer) line(format string, a ...any) {
 	if !p.quiet {
-		io.WriteString(p.w, controls.ReplaceAllStringFunc(fmt.Sprintf(format+"\n", a...), func(c string) string {
-			if c == "\n" || len(c) > 2 {
-				return c
-			}
-			return "\ufffd"
-		}))
+		fmt.Fprintf(p.w, format+"\n", a...)
 	}
 }
 
-// controls matches control characters, and the colours of paint as one piece:
-// nothing else that a tested program wrote may reach the terminal as a command.
-var controls = regexp.MustCompile("\x1b\\[[0-9;]*m|[\x00-\x1f\x7f-\u009f]")
+var controls = regexp.MustCompile("[\x00-\x1f\x7f-\u009f]")
+
+// clean replaces control characters: nothing that comes from a tested program,
+// a case file or an argument may reach the terminal as a command.
+func clean(s string) string { return controls.ReplaceAllString(s, "\ufffd") }
+
+func cleaned(rows []string) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = clean(r)
+	}
+	return out
+}
 
 func (p *printer) header(in check.Input, cols, rows, n int) {
 	long := ""
@@ -75,6 +81,10 @@ var problems = map[string]string{
 }
 
 func (p *printer) result(r check.Result) {
+	for _, s := range []*string{&r.ID, &r.Text, &r.Did, &r.Expected, &r.Got, &r.Remark, &r.Bug} {
+		*s = clean(*s)
+	}
+	r.Before, r.After = cleaned(r.Before), cleaned(r.After)
 	l := labels[r.Status]
 	text := r.Text
 	if r.Check == "ime" {
@@ -168,12 +178,13 @@ func (p *printer) summary(r check.Report) {
 }
 
 func (p *printer) untestable(why string, screen, command []string) {
-	p.line("Could not test: %s.", why)
+	screen = cleaned(screen)
+	p.line("Could not test: %s.", clean(why))
 	if len(screen) > 0 {
 		p.line("")
 		p.picture("screen", screen)
 	}
-	c := shell(command)
+	c := shell(cleaned(command))
 	switch {
 	case strings.Contains(why, "ended by itself"):
 		p.line("\nRun it without widecheck to see why it ends:\n  %s", c)

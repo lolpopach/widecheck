@@ -4,12 +4,29 @@ inputs:
   command:
     description: "The program to test, as you would type it in a shell. A shell runs it: never build it from pull request titles, branch names or other text that strangers can write."
     required: true
-  options:
-    description: "Options for widecheck, for example: --before i --lang ko,ja. Split at spaces; quotes keep words together. Variables and $(...) are not expanded."
-    default: ""
   working-directory:
     description: Where to run the program
     default: .
+  # Each of these is the option of the same name; widecheck --help explains them.
+  # No shell reads them: $(...) and backslashes stay as they are.
+  before:
+    description: Keys to press first, for example i or \x05 for Ctrl-E
+  ready:
+    description: Text to wait for before typing
+  start:
+    description: How many seconds the program may take to be ready
+  lang:
+    description: Only these languages, for example ko,ja
+  case:
+    description: Only these cases, separated by commas
+  cases:
+    description: A folder with more case files
+  size:
+    description: Columns and rows, for example 100x30
+  jobs:
+    description: Programs to run at the same time
+  verbose:
+    description: "true also explains notes and untested cases"
 runs:
   using: composite
   steps:
@@ -24,12 +41,17 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         COMMAND: ${{ inputs.command }}
-        OPTIONS: ${{ inputs.options }}
+        BEFORE: ${{ inputs.before }}
+        READY: ${{ inputs.ready }}
+        START: ${{ inputs.start }}
+        LANGS: ${{ inputs.lang }}
+        CASE: ${{ inputs.case }}
+        CASES: ${{ inputs.cases }}
+        SIZE: ${{ inputs.size }}
+        JOBS: ${{ inputs.jobs }}
+        VERBOSE: ${{ inputs.verbose }}
       run: |
-        # xargs splits at spaces and honors quotes, but expands and runs nothing
-        words=$(printf '%s' "$OPTIONS" | xargs -n 1 printf '%s\n')
-        options=()
-        while IFS= read -r word; do
-          if [ -n "$word" ]; then options+=("$word"); fi
-        done <<< "$words"
-        "$RUNNER_TEMP/widecheck" "${options[@]}" -- sh -c "$COMMAND"
+        "$RUNNER_TEMP/widecheck" ${BEFORE:+"--before=$BEFORE"} ${READY:+"--ready=$READY"} \
+          ${START:+"--start=$START"} ${LANGS:+"--lang=$LANGS"} ${CASE:+"--case=$CASE"} \
+          ${CASES:+"--cases=$CASES"} ${SIZE:+"--size=$SIZE"} ${JOBS:+"--jobs=$JOBS"} \
+          ${VERBOSE:+"--verbose=$VERBOSE"} -- sh -c "$COMMAND"

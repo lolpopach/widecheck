@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/creack/pty"
 	"golang.org/x/text/unicode/norm"
@@ -59,7 +60,7 @@ type session struct {
 
 	x0, y0   int          // where typed text appears
 	prompt   string       // what is left of it
-	margins  map[int]bool // columns where rows after the first begin, learned from ASCII
+	style    string       // the colour of typed text
 	restless map[int]bool // rows that change without any key: clocks, spinners
 	patience time.Duration
 	slowest  time.Duration // longest wait for a screen that then was right
@@ -92,7 +93,7 @@ func fallbackLocale(goos string) string {
 }
 
 func start(app App, m term.Model) (*session, error) {
-	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, margins: map[int]bool{}, restless: map[int]bool{}, done: make(chan struct{}), keys: make(chan string, 4096)}
+	s := &session{app: app, term: term.New(app.Cols, app.Rows, m), last: time.Now(), patience: patience, restless: map[int]bool{}, done: make(chan struct{}), keys: make(chan string, 4096)}
 	s.term.Tmux = m == term.CodePoint
 	s.cmd = exec.Command(app.Command[0], app.Command[1:]...)
 	s.cmd.Dir = app.Dir
@@ -111,14 +112,9 @@ func start(app App, m term.Model) (*session, error) {
 	if !utf8Locale(s.cmd.Env) {
 		s.cmd.Env = append(s.cmd.Env, "LC_ALL="+fallbackLocale(runtime.GOOS))
 	}
-	f, err := pty.StartWithSize(s.cmd, &pty.Winsize{Cols: uint16(app.Cols), Rows: uint16(app.Rows)})
+	f, err := live.start(s)
 	if err != nil {
 		return nil, fmt.Errorf("cannot start %s: %w", app.Command[0], err)
-	}
-	s.pty = f
-	if !live.add(s) {
-		s.close()
-		return nil, errors.New("widecheck is stopping")
 	}
 	s.term.Reply = func(b []byte) { s.write(string(b)) }
 	go func() {
@@ -185,13 +181,18 @@ type sessions struct {
 
 var live = sessions{all: map[*session]bool{}}
 
-func (l *sessions) add(s *session) bool {
+// start holds the lock, so that Stop misses no program that is just starting.
+func (l *sessions) start(s *session) (*os.File, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.stopped {
-		l.all[s] = true
+	if l.stopped {
+		return nil, errors.New("widecheck is stopping")
 	}
-	return !l.stopped
+	f, err := pty.StartWithSize(s.cmd, &pty.Winsize{Cols: uint16(s.app.Cols), Rows: uint16(s.app.Rows)})
+	if err == nil {
+		s.pty, l.all[s] = f, true
+	}
+	return f, err
 }
 
 // Stop ends every program that was started and lets no new one start.
@@ -341,7 +342,7 @@ var digits = regexp.MustCompile(`[0-9]+`)
 func (s *session) restored(sn, ref snapshot, typed []string) bool {
 	for y := range sn.cells {
 		a, b := digits.ReplaceAllString(rowText(sn.cells[y]), "0"), digits.ReplaceAllString(rowText(ref.cells[y]), "0")
-		if a == b || s.restless[y] && y != sn.y {
+		if a == b || s.restless[y] && y != sn.y || y == s.y0 && sn.plain(s.x0, y) == ref.plain(s.x0, y) {
 			continue
 		}
 		if y == sn.y || y == ref.y || y == s.y0 {
@@ -378,10 +379,41 @@ func (sn snapshot) showsAs(form norm.Form, want string, x, y int) bool {
 	if !ok {
 		return false
 	}
-	for _, r := range rest {
-		return !unicode.IsLetter(r) && !unicode.IsMark(r) && r != unicode.ReplacementChar
+	if r, _ := utf8.DecodeRuneInString(rest); !unicode.IsLetter(r) && !unicode.IsMark(r) && r != unicode.ReplacementChar {
+		return true
 	}
-	return true
+	// Text in another colour right behind what was typed is a suggestion.
+	i := sn.end(form, want, x, y)
+	return i > x && i < len(sn.cells[y]) && sn.cells[y][i].Style != sn.cells[y][i-1].Style
+}
+
+// end returns the column behind want, which starts at column x, or -1.
+func (sn snapshot) end(form norm.Form, want string, x, y int) int {
+	text := ""
+	for i := x; i < len(sn.cells[y]); i++ {
+		if sn.cells[y][i].W > 0 && form.String(text) == form.String(want) {
+			return i
+		}
+		text += sn.cells[y][i].S
+	}
+	return -1
+}
+
+// begins reports whether want is at column x, whatever follows.
+func (sn snapshot) begins(want string, x, y int) bool {
+	return strings.HasPrefix(norm.NFC.String(sn.from(x, y))+strings.Repeat(" ", 4), norm.NFC.String(want))
+}
+
+// plain is the text from column x, without what has another colour than its
+// first character: suggestions.
+func (sn snapshot) plain(x, y int) string {
+	var b strings.Builder
+	for _, c := range sn.cells[y][min(x, len(sn.cells[y])):] {
+		if c.S == " " || c.Style == sn.cells[y][x].Style {
+			b.WriteString(c.S)
+		}
+	}
+	return strings.TrimRight(b.String(), " ")
 }
 
 const probe = "abcd"
@@ -452,6 +484,7 @@ func open(app App, m term.Model) (*session, error) {
 		}
 		s.settle(100*time.Millisecond, patience) // the first letters may move the input
 		sn, _, _ = s.await(at, patience)
+		s.style = sn.cells[s.y0][s.x0].Style
 		for range probe {
 			s.send(back)
 			time.Sleep(20 * time.Millisecond)

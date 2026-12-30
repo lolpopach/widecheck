@@ -98,14 +98,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		showVer = fl.Bool("version", false, "")
 	)
 	bad := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "widecheck: "+format+"\n", a...)
+		fmt.Fprintln(stderr, "widecheck:", clean(fmt.Sprintf(format, a...)))
 		return 2
 	}
 	if err := fl.Parse(args); errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, usage)
 		return 0
 	} else if err != nil {
-		return bad("%v\nTry widecheck --help.", err)
+		return bad("%v. Try widecheck --help.", err)
 	}
 	if *showVer {
 		fmt.Fprintln(stdout, "widecheck", version)

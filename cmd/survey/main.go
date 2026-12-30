@@ -355,5 +355,5 @@ func appTable(w io.Writer, jobs []*job) {
 		s := j.report.Summary
 		fmt.Fprintf(w, "| [%s](%s) | %s | %d | %d | %d | %d | %s |\n", j.e.id, j.e.URL, j.version, s[check.Pass], s[check.Fail], s[check.Note], s[check.Skip], strings.Join(j.failed(), ", "))
 	}
-	fmt.Fprint(w, "\nSeparate scripts, without widecheck, gave the same findings in all four programs. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.\n")
+	fmt.Fprint(w, "\nSeparate scripts, without widecheck, gave the same findings in all four programs. For create-next-app it saw 😀 followed by the letter a become U+D83D, a, U+DE00: the emoji cut in half.\n\nOutside the table: the sqlite3 that comes with macOS (3.54.0, with libedit) puts the cursor between the two columns of 다 when that is typed in front of other text. It moves back one column over a character that takes two. tmux shows the same place. `widecheck --case ko-delete -- /usr/bin/sqlite3`\n")
 }

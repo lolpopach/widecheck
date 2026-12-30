@@ -1,6 +1,7 @@
 package check
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,7 +15,7 @@ import (
 type edgeOutcome struct {
 	ok     bool
 	weak   bool   // deleting does not bring the same screens back: the program scrolls sideways
-	what   string // edge, back, died or full
+	what   string // edge, back, died, full, or rows: they could not be followed
 	margin map[int]bool
 	do     string
 	before snapshot
@@ -66,6 +67,9 @@ func endOfRowAbove(sn snapshot, x, y, indent int, margins map[int]bool) string {
 
 // follows reports whether the last typed character is just before the caret.
 func follows(sn snapshot, last string, c caret, indent int, margins map[int]bool) bool {
+	if c.exact() && inside(sn) {
+		return false
+	}
 	last = norm.NFC.String(last)
 	is := func(x, y int) bool {
 		return norm.NFC.String(beforeCaret(sn, x, y)) == last || norm.NFC.String(endOfRowAbove(sn, x, y, indent, margins)) == last
@@ -102,12 +106,13 @@ func follows(sn snapshot, last string, c caret, indent int, margins map[int]bool
 // back over the edge. A wide character does not fit into one last column, so
 // programs that count characters go wrong here. control is nil when this is
 // the ASCII run, which types two letters at a time.
-func (s *session) edge(units []string, lead string, c caret, control *edgeOutcome) edgeOutcome {
+func (s *session) edge(units []string, lead string, c caret, control *edgeOutcome, limit int) edgeOutcome {
 	if lead != "" {
 		s.send(lead)
 	}
-	limit := s.app.Cols + s.app.Cols/3
 	var shots []snapshot
+	var ends []string // the last character typed before each of them
+	all := term.Clusters(lead)
 	prev, _ := s.snap()
 	var margins map[int]bool // nil in the ASCII run, which finds them
 	learned := map[int]bool{}
@@ -120,7 +125,7 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		u := units[n%len(units)]
 		w += s.width(u)
 		s.send(u)
-		all := term.Clusters(u)
+		all = append(all, term.Clusters(u)...)
 		last := all[len(all)-1]
 		sn, ok, _ := s.await(func(sn snapshot) bool { return follows(sn, last, c, s.x0, margins) }, s.patience)
 		if s.dead() {
@@ -134,13 +139,20 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		}
 		if control == nil && c.real && sn.x < prev.x { // a new row
 			x := sn.x - c.off
-			for x > 0 && !frame(sn.cells[sn.y][x-1]) {
+			for i := len(all) - 1; i >= 0 && x > 0 && sn.cells[sn.y][x-1].S == all[i]; i-- {
 				x--
 			}
 			learned[x] = true
 		}
-		shots = append(shots, sn)
+		shots, ends = append(shots, sn), append(ends, last)
 		prev = sn
+	}
+	if control == nil && c.real { // what was learned must explain the whole run
+		for i, sn := range shots {
+			if !follows(sn, ends[i], c, s.x0, learned) {
+				return edgeOutcome{what: "rows"}
+			}
+		}
 	}
 	weak := control != nil && control.weak
 	back1 := (w - s.app.Cols + 24) / s.width(units[0])
@@ -148,8 +160,7 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		for range term.Clusters(units[(i+1)%len(units)]) {
 			s.send(back)
 		}
-		all := term.Clusters(units[i%len(units)])
-		at := func(sn snapshot) bool { return follows(sn, all[len(all)-1], c, s.x0, margins) }
+		at := func(sn snapshot) bool { return follows(sn, ends[i], c, s.x0, margins) }
 		sn, ok, _ := s.await(func(sn snapshot) bool { return s.restored(sn, shots[i], typed) || weak && at(sn) }, s.patience)
 		if !ok && control == nil && at(sn) {
 			weak, ok = true, true
@@ -163,4 +174,66 @@ func (s *session) edge(units []string, lead string, c caret, control *edgeOutcom
 		prev = sn
 	}
 	return edgeOutcome{ok: true, weak: weak, margin: learned}
+}
+
+// typedAt reports whether column x holds a wide character that looks like typed
+// text: it has the colour of the first character of the input.
+func (s *session) typedAt(sn snapshot, x, y int, typed []string) bool {
+	c := sn.cells[y][x]
+	return c.W == 2 && c.Style == s.style && slices.Contains(typed, c.S)
+}
+
+// copies counts the typed wide characters on the screen.
+func (s *session) copies(sn snapshot, typed []string) (n int) {
+	for y, row := range sn.cells {
+		for x := range row {
+			if s.typedAt(sn, x, y, typed) {
+				n++
+			}
+		}
+	}
+	return
+}
+
+// prompts counts the rows that have the prompt and typed characters.
+func (s *session) prompts(sn snapshot, typed []string) (n int) {
+	for _, row := range sn.cells {
+		if rowText(row[:s.x0]) == s.prompt && slices.ContainsFunc(row[s.x0:], func(c term.Cell) bool { return c.W == 2 && slices.Contains(typed, c.S) }) {
+			n++
+		}
+	}
+	return
+}
+
+// inside reports whether the cursor is between the two columns of a character.
+func inside(sn snapshot) bool { return sn.x < len(sn.cells[sn.y]) && sn.cells[sn.y][sn.x].W == 0 }
+
+// twice is how many characters too many must be on the screen before text
+// counts as shown twice: a program may mention a few of them elsewhere.
+const twice = 5
+
+// edgeCause names the mistake that explains a wrong screen, or returns "".
+func (s *session) edgeCause(e edgeOutcome, c caret, typed []string) string {
+	sn := e.after
+	switch e.what {
+	case "died":
+		return "A line became wider than the screen because its width was counted in characters."
+	case "edge": // the text ends at the cursor, so none of it may be right of the cursor
+		if !c.exact() {
+			return ""
+		}
+		wrong := inside(sn)
+		for x := sn.x; x < len(sn.cells[sn.y]); x++ {
+			wrong = wrong || s.typedAt(sn, x, sn.y, typed)
+		}
+		if wrong {
+			return "The width of the line was counted without the columns of wide characters, or without the empty column left where one did not fit."
+		}
+	case "back":
+		// the text a second time, behind a second prompt
+		if n := s.copies(sn, typed); n >= max(s.copies(e.want, typed), e.n)+twice && s.prompts(sn, typed) > s.prompts(e.want, typed) {
+			return "The number of rows or columns to redraw was counted in characters."
+		}
+	}
+	return ""
 }

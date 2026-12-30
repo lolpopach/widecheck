@@ -41,6 +41,8 @@ Before a failure is listed, run it three times with `--jobs 1`, open the raw out
 
     go vet ./... && go test ./...
 
-The tests take about two minutes, mostly waiting for programs to redraw. One of them keeps the processors busy for a while on purpose.
+A failure must name the mistake that explains it (`cause` in `internal/check/run.go`, `edgeCause` in `edge.go`). What a correct program could do on purpose is a note. Add such a program to `designs_test.go`.
+
+The tests take about three minutes, mostly waiting for programs to redraw. One of them keeps the processors busy for a while on purpose.
 
 If a test result looks wrong to you, that is a bug in widecheck. Please open an issue with the command and the output of `--save-raw`.

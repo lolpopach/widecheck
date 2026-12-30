@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -64,6 +65,8 @@ func LoadCases(dir fs.FS) ([]Case, error) {
 			err = fmt.Errorf("text needs at least two characters")
 		case c.Check == "word" && !strings.Contains(c.Text, " "):
 			err = fmt.Errorf("a word check needs a space in its text")
+		case strings.ContainsFunc(c.ID+c.Text+c.Lead+c.Why+c.Bug, unicode.IsControl):
+			err = fmt.Errorf("control characters are not allowed")
 		case c.Why == "" || !strings.HasPrefix(c.Bug, "https://"):
 			err = fmt.Errorf("why and bug (a link) are required")
 		}
@@ -392,7 +395,7 @@ func (k *controlRun) run(r *Runner, c Case, m term.Model, u []string) {
 		}
 	}
 	if c.Check == "edge" {
-		k.edge = s.edge(u, c.Lead, r.caret, nil)
+		k.edge = s.edge(u, c.Lead, r.caret, nil, s.app.Cols*4/3)
 	} else {
 		k.out = s.run(kd.steps(u), nil, r.caret)
 	}
@@ -490,6 +493,8 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 		return skip(strings.ToUpper(k.skip[:1]) + k.skip[1:] + ".")
 	case c.Check == "edge" && r.caret.none():
 		return skip("The program shows no cursor that can be followed.")
+	case c.Check == "edge" && k.edge.what == "rows":
+		return skip("The program breaks its rows in a way that could not be followed.")
 	case c.Check == "edge" && !k.edge.ok:
 		return skip(asciiToo + " (" + k.edge.do + ")")
 	}
@@ -501,14 +506,18 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 	if err != nil {
 		return skip("The program did not start again: " + err.Error() + ".")
 	}
-	defer r.finish(s, c.ID)
+	end := sync.OnceFunc(func() { r.finish(s, c.ID) }) // before another copy starts
+	defer end()
 	s.patience = wait
 	if c.Check == "edge" {
-		e := s.edge(u, c.Lead, r.caret, &k.edge)
+		e := s.edge(u, c.Lead, r.caret, &k.edge, s.app.Cols*4/3)
 		if e.what == "full" {
 			return skip("The input took no more text: it may have a limit in bytes.")
 		}
-		edgeResult(&res, s, e)
+		if end(); e.what == "died" && !r.longOK(c, m) {
+			return skip(longToo)
+		}
+		edgeResult(&res, s, e, r.caret, u)
 		return res
 	}
 	steps := kindOf(c.Check).steps(u)
@@ -521,36 +530,51 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 		}
 		ctl := k.out[i]
 		judged = judged || (ctl.textOK || !ctl.caret.none()) && (steps[i].key || !named)
-		if !ctl.textOK {
+		if !ctl.textOK && steps[i].last == "" {
 			missing["text"] = true
 		}
 		if !ctl.sameOK {
 			missing["leftovers"] = true
 		}
-		if ctl.caret.none() {
+		if ctl.caret.none() || !ctl.seen {
 			missing["cursor"] = true
 		}
-		problem := ""
-		switch {
-		case o.died != "":
-			problem = "died"
-		case ctl.textOK && !o.textOK:
-			problem = "text"
-		case ctl.sameOK && !o.sameOK:
-			problem = "leftovers"
-		case !ctl.caret.none() && !o.caretOK:
-			problem = "cursor"
+		var problems []string
+		if o.died != "" {
+			problems = append(problems, "died")
+		} else {
+			if ctl.textOK && !o.textOK {
+				problems = append(problems, "text")
+			}
+			if ctl.sameOK && !o.sameOK {
+				problems = append(problems, "leftovers")
+			}
+			if !o.caretOK && !ctl.caret.none() {
+				problems = append(problems, "cursor")
+			}
 		}
-		if problem == "text" && len(c.Text)+len("x") > r.room {
-			return skip(fmt.Sprintf("The text has %d bytes and the input took only %d ASCII letters: a limit could explain what is missing. Try a wider --size.", len(c.Text), r.room))
-		}
-		if problem == "text" && o.snap.showsAs(norm.NFKC, steps[i].text, s.x0, o.y) {
-			return skip("The program turns these characters into others that mean the same.")
-		}
-		if problem != "" {
-			explain(&res, s, steps, out, i, problem, ctl)
-			if problem == "cursor" && res.Cause == "" {
-				res.Status, res.Remark = Note, "The cursor is not where it belongs, but no known mistake explains the place, so this is not counted."
+		if len(problems) > 0 {
+			end()
+			// The first problem that a known mistake explains is the failure.
+			for _, p := range problems {
+				if why := r.cause(s, c, m, steps, out, i, p, ctl); (why != "" || p == "died") && res.Problem == "" {
+					explain(&res, s, steps, out, i, p, ctl)
+					res.Status, res.Cause = Fail, why
+				}
+			}
+			if res.Problem == "" {
+				explain(&res, s, steps, out, i, problems[0], ctl)
+				res.Status, res.Remark = Note, intended[problems[0]]
+			}
+			if text := res.Problem == "text"; text || res.Problem == "died" {
+				switch {
+				case text && len(c.Text)+len("x") > r.room:
+					return skip(fmt.Sprintf("The text has %d bytes and the input took only %d ASCII letters: a limit could explain what is missing. Try a wider --size.", len(c.Text), r.room))
+				case text && o.snap.showsAs(norm.NFKC, steps[i].text, s.x0, o.y):
+					return skip("The program turns these characters into others that mean the same.")
+				case !r.longOK(c, m):
+					return skip(longToo)
+				}
 			}
 			return res
 		}
@@ -569,9 +593,38 @@ func (r *Runner) once(c Case, m term.Model, wait time.Duration) Result {
 	return res
 }
 
+const longToo = "Plain letters do not pass either when there are as many as this text has bytes."
+
+// intended is said where the result is unexpected and nothing shows a mistake.
+var intended = map[string]string{
+	"text":      "The program changes the text. That may be intended, so this is not counted.",
+	"leftovers": "The screen is not the same as before, but no known mistake explains it, so this is not counted.",
+	"edge":      "The cursor could not be followed at the edge, but no known mistake explains it, so this is not counted.",
+	"cursor":    "The cursor is not where it belongs, but no known mistake explains the place, so this is not counted.",
+}
+
+// longOK reports whether the program treats as many ASCII letters as the text
+// has bytes like it treats a few.
+func (r *Runner) longOK(c Case, m term.Model) bool {
+	s, err := r.open(m)
+	if err != nil {
+		return false
+	}
+	defer r.finish(s, "long-"+c.Check)
+	s.patience = confirm
+	if c.Check == "edge" {
+		return s.edge(controlText(c), c.Lead, r.caret, nil, s.app.Cols*2).what != "died"
+	}
+	short := r.control(c, m).out
+	exact := !slices.ContainsFunc(short, func(o outcome) bool { return !o.textOK })
+	return !slices.ContainsFunc(s.run(kindOf(c.Check).steps(long(term.Clusters(c.Text))), nil, r.caret), func(o outcome) bool {
+		return o.died != "" || exact && !o.textOK
+	})
+}
+
 func explain(res *Result, s *session, steps []step, out []outcome, i int, problem string, ctl outcome) {
 	st, o := steps[i], out[i]
-	res.Status, res.Problem, res.Did, res.step = Fail, problem, st.do, i
+	res.Problem, res.Did, res.step = problem, st.do, i
 	prev := o.snap
 	if i > 0 {
 		prev = out[i-1].snap
@@ -604,7 +657,6 @@ func explain(res *Result, s *session, steps []step, out []outcome, i int, proble
 		w := want + 1
 		res.WantCol = &w
 	}
-	res.Cause = cause(s, steps, out, i, problem, ctl)
 	from, to := o.y, o.y
 	if problem == "died" || problem == "leftovers" {
 		from, to = 0, len(o.snap.cells)-1
@@ -612,39 +664,94 @@ func explain(res *Result, s *session, steps []step, out []outcome, i int, proble
 	res.Before, res.After = pictureOf(prev, from, to, -1, -1), pictureOf(o.snap, from, to, want, got)
 }
 
-func cause(s *session, steps []step, out []outcome, i int, problem string, ctl outcome) string {
+// cause names the mistake about widths or units that explains what is wrong, or
+// returns "". Without one only the end of the program is a failure: it may well
+// change the text or move the cursor on purpose.
+func (r *Runner) cause(s *session, c Case, m term.Model, steps []step, out []outcome, i int, problem string, ctl outcome) string {
 	st, o := steps[i], out[i]
 	switch problem {
+	case "died":
+		if c.Check == "split" && r.wholeOK(c, m) {
+			return "The program ends when the bytes of a character arrive in two reads."
+		}
 	case "text":
-		shown := o.snap.from(s.x0, o.y)
+		broken := strings.ContainsRune(o.snap.plain(s.x0, o.y), utf8.RuneError)
 		switch {
-		case strings.ContainsRune(shown, utf8.RuneError) && len(st.send) == 1 && utf8.RuneCountInString(st.text) != len(utf16.Encode([]rune(st.text))):
-			return "This character is two UTF-16 units, and the program cut between them."
-		case strings.ContainsRune(shown, utf8.RuneError):
+		case c.Check == "split" && (broken || r.wholeOK(c, m)):
 			return "Each read is decoded on its own, so a character whose bytes arrive in two reads is lost."
-		case i > 0 && out[i-1].gotX-s.x0 != s.width(steps[i-1].before) && !out[i-1].caretOK:
-			return "The program edits at a column that is not where the text cursor is."
+		case broken && strings.ContainsFunc(st.text+st.last, func(r rune) bool { return r > 0xffff }):
+			return "This character is two UTF-16 units, and the program cut between them."
+		case broken:
+			return "The program cut inside a character."
+		case st.same > 0 && s.stale(out[i-1].snap, o.snap, out[st.same-1].snap, o.y, term.Clusters(c.Text)):
+			return "The program erased fewer columns than the characters take."
 		}
 	case "leftovers":
-		return "The program erased fewer columns than the characters take."
+		if s.stale(out[i-1].snap, o.snap, out[st.same-1].snap, o.y, term.Clusters(c.Text)) {
+			return "The program erased fewer columns than the characters take."
+		}
 	case "cursor":
 		if !ctl.caret.exact() || o.gotY != o.y {
 			return ""
 		}
 		g, p := o.gotX-s.x0, st.before
-		w := s.width(p)
+		w, half := s.width(p), inside(o.snap)
 		switch {
+		case !o.textOK && !half: // it may be right for the text that is shown
+			return ""
+		case i > 0 && s.boundary(st.text, g): // it was right before: a longer jump may be intended
+			return ""
 		case g == utf8.RuneCountInString(p) && g != w:
 			return "The column is the number of characters. These characters take two columns each."
 		case g == len(utf16.Encode([]rune(p))) && g != w:
 			return "The column is the length in UTF-16 units, not in terminal columns."
-		case g == len(p) && g != w:
+		case g == len(p) && g != w && utf8.RuneCountInString(p) > 1: // one character of three bytes proves nothing
 			return "The column is the number of bytes, not of terminal columns."
 		case i > 0 && moved(out[i-1].gotX-o.gotX, steps[i-1].before, p):
 			return "The cursor moved one column over a character that takes two."
+		case half:
+			return "The cursor is between the two columns of a character."
 		}
 	}
 	return ""
+}
+
+// boundary reports whether column x of the text is a place for the cursor.
+func (s *session) boundary(text string, x int) bool {
+	w := 0
+	for _, c := range term.Clusters(text) {
+		if w >= x {
+			break
+		}
+		w += s.width(c)
+	}
+	return w == x
+}
+
+// wholeOK reports whether the program shows the text when no character is cut.
+func (r *Runner) wholeOK(c Case, m term.Model) bool {
+	s, err := r.open(m)
+	if err != nil {
+		return false
+	}
+	defer r.finish(s, c.ID+"-whole")
+	s.patience = confirm
+	o := s.run(kindOf("commit").steps(term.Clusters(c.Text)), nil, r.caret)[0]
+	return o.died == "" && o.textOK
+}
+
+// stale reports whether a deleted character is still where it was, right of the
+// cursor, though the row has changed. ref is the screen without it.
+func (s *session) stale(prev, now, ref snapshot, y int, typed []string) bool {
+	if now.x < s.x0 || now.y != y || now.from(s.x0, y) == prev.from(s.x0, y) || s.copies(now, typed) <= s.copies(ref, typed) {
+		return false
+	}
+	for x := now.x; x < len(now.cells[y]); x++ {
+		if s.typedAt(now, x, y, typed) && prev.cells[y][x].S == now.cells[y][x].S && ref.cells[y][x].S != now.cells[y][x].S {
+			return true
+		}
+	}
+	return false
 }
 
 // moved reports whether the cursor went as many columns as there are characters
@@ -654,23 +761,23 @@ func moved(columns int, a, b string) bool {
 	return n != 0 && columns == n
 }
 
-func edgeResult(res *Result, s *session, e edgeOutcome) {
+func edgeResult(res *Result, s *session, e edgeOutcome, usual caret, typed []string) {
 	if e.ok {
 		return
 	}
 	res.Status, res.Did, res.step = Fail, e.do, e.n
+	if res.Cause = s.edgeCause(e, usual, typed); res.Cause == "" {
+		res.Status, res.Remark = Note, intended[map[string]string{"edge": "edge", "back": "leftovers"}[e.what]]
+	}
 	from, to := max(0, min(s.y0, e.after.y, e.before.y)-1), min(len(e.after.cells)-1, max(s.y0, e.after.y, e.before.y)+1)
 	switch e.what {
 	case "died":
 		res.Problem, res.Expected, res.Got = "died", "the program keeps running", fmt.Sprintf("it ended after %d characters: %s", e.n, e.why)
-		res.Cause = "A line became wider than the screen because its width was counted in characters."
 		from, to = 0, len(e.after.cells)-1
 	case "edge":
 		res.Problem, res.Expected, res.Got = "edge", "the cursor right after the last character typed", fmt.Sprintf("cursor at row %d, column %d", e.after.y+1, min(e.after.x, s.app.Cols-1)+1)
-		res.Cause = "The width of the line was counted without the columns of wide characters, or without the empty column left where one did not fit."
 	case "back":
 		res.Problem, res.Expected, res.Got = "leftovers", "the same screen as before the deleted characters were typed", "a different screen"
-		res.Cause = "The number of rows or columns to redraw was counted in characters."
 		res.Before = pictureOf(e.want, from, to, -1, -1)
 		res.After = pictureOf(e.after, from, to, -1, -1)
 		return

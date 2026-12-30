@@ -24,15 +24,15 @@ A result:
 | `did` | the keys that led there |
 | `expected`, `got` | in words |
 | `expected_column`, `actual_column` | numbers, starting at 1; only for the problems `cursor` and `ime` |
-| `likely_cause` | a guess from the numbers; missing when nothing fits |
+| `likely_cause` | the known mistake that explains the result; missing for notes and for some programs that ended |
 | `remark` | why a result is a note or was not tested |
 | `not_tested` | parts that could not be judged although the case passed: `text`, `cursor`, `leftovers` (the screen after deleting; ASCII text did not bring the old screen back either) |
 | `before`, `after` | rows of the screen before and after the last key, with marks below the cursor row |
 | `why`, `bug` | from the case file |
 
-`note` means: something differs, but it is not counted. Terminals disagree about the width of the text, or it did not happen again in a second run, or the cursor is in a place that no known mistake explains.
+`note` means: something differs, but it is not counted. Terminals disagree about the width of the text, or it did not happen again in a second run, or no known mistake explains the result. The program may change the text or move the cursor on purpose.
 
-`not_tested` means: plain ASCII letters fail the same check in this program, or the program lacks the feature, or the text does not fit into the input, or a limit in bytes could explain what is missing.
+`not_tested` means: ASCII text of the same shape fails the same check in this program, or the program lacks the feature, or the text does not fit into the input, or a limit in bytes could explain what is missing.
 
 Control characters that the program wrote are never copied into the report.
 

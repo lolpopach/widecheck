@@ -33,8 +33,21 @@ func TestMain(m *testing.M) {
 		os.Args = os.Args[1:]
 		main()
 	}
-	os.Exit(m.Run())
+	// Tested programs may write files where they run.
+	action, _ = os.ReadFile("action.yml")
+	dir, err := os.MkdirTemp("", "widecheck")
+	if err == nil {
+		err = os.Chdir(dir)
+	}
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
+
+var action []byte
 
 func fake(mode string) {
 	switch mode {
@@ -109,8 +122,13 @@ func fake(mode string) {
 	}
 	keys, stalled := 0, false
 	odd, unusual := designs[mode]
-	if d, ok := mistakes[mode]; ok {
-		odd, unusual = d, true
+	for _, more := range []map[string]design{changes, mistakes} {
+		if d, ok := more[mode]; ok {
+			odd, unusual = d, true
+		}
+	}
+	if unusual {
+		fmt.Print("\x1b[?2004h")
 	}
 	var mu sync.Mutex
 	draw := func() {
@@ -181,6 +199,12 @@ func fake(mode string) {
 			}
 		}()
 	}
+	accept := func(r rune) string {
+		if odd.accept == nil {
+			return string(r)
+		}
+		return odd.accept(strings.Join(left, "")+strings.Join(right, ""), r)
+	}
 	buf := make([]byte, 1024)
 	var in []byte
 	for {
@@ -192,18 +216,36 @@ func fake(mode string) {
 		in = append(in, buf[:n]...)
 		if mode == "splits" {
 			in = []byte(strings.ToValidUTF8(string(in), "\ufffd"))
+		} else if mode == "drops" {
+			in = []byte(strings.ToValidUTF8(string(in), ""))
 		}
 		for len(in) > 0 {
 			s := string(in)
 			switch {
 			case strings.HasPrefix(s, "\x1b[D"), strings.HasPrefix(s, "\x1b[C"):
 				if s[2] == 'D' && len(left) > 0 {
-					right = append([]string{left[len(left)-1]}, right...)
-					left = left[:len(left)-1]
+					n := 1
+					if odd.step != nil {
+						n = odd.step(left)
+					}
+					right = append(slices.Clone(left[len(left)-n:]), right...)
+					left = left[:len(left)-n]
 				} else if s[2] == 'C' && len(right) > 0 {
 					left, right = append(left, right[0]), right[1:]
 				}
 				in = in[3:]
+			case strings.HasPrefix(s, "\x1b[200~"):
+				text, _, whole := strings.Cut(s[6:], "\x1b[201~")
+				if !whole {
+					goto wait
+				}
+				in = in[len(text)+12:]
+				if odd.paste != nil {
+					text = odd.paste(text)
+				}
+				for _, r := range text {
+					left = term.Clusters(strings.Join(left, "") + accept(r))
+				}
 			case strings.HasPrefix(s, "\x1b[3~"):
 				if len(right) > 0 {
 					right = right[1:]
@@ -214,7 +256,9 @@ func fake(mode string) {
 				left = term.Clusters(all[:strings.LastIndex(all, " ")+1])
 				in = in[1:]
 			case in[0] == 0x7f:
-				if len(left) > 0 {
+				if len(left) > 0 && odd.back != nil {
+					left = odd.back(left)
+				} else if len(left) > 0 {
 					left = left[:len(left)-1]
 				}
 				in = in[1:]
@@ -227,11 +271,7 @@ func fake(mode string) {
 				if mode == "dies" && len(left) > 1 && r > 0x1100 {
 					panic("line too wide")
 				}
-				add := string(r)
-				if odd.accept != nil {
-					add = odd.accept(strings.Join(left, "")+strings.Join(right, ""), r)
-				}
-				left = term.Clusters(strings.Join(left, "") + add)
+				left = term.Clusters(strings.Join(left, "") + accept(r))
 				in = in[n:]
 			}
 		}
@@ -294,10 +334,24 @@ func TestUnusualDesigns(t *testing.T) {
 	for name := range designs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			code, rep, raw := widecheck(t, name, "--jobs=2", "--case=ko-type,ko-commit,ko-left,zh-fullwidth-left,ko-insert,ko-backspace,ko-delete,ko-word,ko-edge-odd,ja-edge")
+			code, rep, raw := widecheck(t, name, "--jobs=2", "--case=ko-type,ko-commit,ko-paste,zh-paste,ko-left,zh-fullwidth-left,ko-insert,ko-backspace,ko-delete,ko-word,ko-edge-odd,ja-edge")
 			notes := slices.ContainsFunc(rep.Results, func(r check.Result) bool { return r.Status == check.Note && r.Check != "ime" })
 			if len(failing(rep)) > 0 || notes || code != 0 && name != "centred" {
 				t.Errorf("exit %d, %v, failing %v\n%s", code, rep.Summary, failing(rep), raw)
+			}
+			t.Log(rep.Summary)
+		})
+	}
+}
+
+// Programs that change the text on purpose. Notes are fine, failures are not.
+func TestChangesAreNotBlamed(t *testing.T) {
+	for name := range changes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, rep, raw := widecheck(t, name, "--jobs=2", "--case=ko-type,ko-rewrite,ko-paste,zh-paste,ko-backspace,ko-left,zh-fullwidth-left,ko-insert,ko-mixed-insert,ko-word,ko-edge,ko-edge-odd")
+			if rep.Error != "" || len(failing(rep)) > 0 || rep.Summary[check.Pass] < 1 {
+				t.Errorf("%v, failing %v\n%s", rep.Summary, failing(rep), raw)
 			}
 			t.Log(rep.Summary)
 		})
@@ -327,7 +381,14 @@ func TestMistakesAreFound(t *testing.T) {
 		{"parked", "--case=ko-type", "ime-window:ime"},
 		{"splits", "--case=zh-split,ko-split", "zh-split:text"},
 		{"dies", "--case=ko-type,ja-type", "ko-type:died"},
-		{"leaves the last letter", "--case=ko-delete", "ko-delete:leftovers"},
+		{"leaves the last letter", "--case=ko-delete", "ko-delete:text"},
+		{"erases one column", "--case=ko-backspace", "ko-backspace:cursor"},
+		{"cuts UTF-16 pairs", "--case=ja-rare-backspace", "ja-rare-backspace:text"},
+		{"repeats its first row", "--case=ko-edge", "ko-edge:leftovers"},
+		{"counts letters at the edge", "--case=ko-edge", "ko-edge:edge"},
+		{"forgets the empty column", "--case=ko-edge-odd", "ko-edge-odd:edge"},
+		{"lands inside a character", "--case=ko-left", "ko-left:cursor"},
+		{"drops", "--case=zh-split,ko-split", "ko-split:text"},
 		{"steps right by one", "--case=ko-left", "ko-left:cursor"},
 	} {
 		t.Run(c.mode, func(t *testing.T) {
@@ -395,9 +456,21 @@ func TestInterrupt(t *testing.T) {
 func TestControlCharacters(t *testing.T) {
 	var b bytes.Buffer
 	p := &printer{w: &b, color: true}
-	p.line("%s %s", p.paint("31", "red"), "a\x1b[2Jb\u009b2Jc\u0085\td\r")
-	if got := b.String(); got != "\x1b[31mred\x1b[0m a\ufffd[2Jb\ufffd2Jc\ufffd\ufffdd\ufffd\n" {
+	p.line("%s %s", p.paint("31", "red"), clean("a\x1b[31mb\u009b2Jc\u0085\td\r"))
+	if got := b.String(); got != "\x1b[31mred\x1b[0m a\ufffd[31mb\ufffd2Jc\ufffd\ufffdd\ufffd\n" {
 		t.Errorf("%q", got)
+	}
+	b.Reset()
+	p = &printer{w: &b, sample: map[string]string{}, shared: map[string]int{}}
+	bad := "\x1b[31mred"
+	p.result(check.Result{ID: bad, Text: bad, Status: check.Fail, Problem: "text", Did: bad, Expected: bad, Got: bad, Bug: bad, Before: []string{bad}, After: []string{bad}})
+	p.untestable(bad, []string{bad}, []string{bad})
+	run([]string{"--", bad}, &b, &b)
+	run([]string{"--" + bad}, &b, &b)
+	run([]string{"--case=" + bad, "--", "sh"}, &b, &b)
+	run([]string{"--cases=" + bad, "--", "sh"}, &b, &b)
+	if n := strings.Count(b.String(), "red"); n < 15 || strings.Contains(b.String(), "\x1b") {
+		t.Errorf("%d %q", n, b.String())
 	}
 	b.Reset()
 	printJSON(&b, "a\u009b2J\x7f\x1b한")
@@ -490,8 +563,9 @@ func TestTextOutput(t *testing.T) {
 }
 
 func TestArguments(t *testing.T) {
-	bad := t.TempDir()
+	bad, worse := t.TempDir(), t.TempDir()
 	os.WriteFile(bad+"/x.json", []byte(`{"id":"x","lang":"ko","check":"nope","text":"한글","why":"w","bug":"https://e"}`), 0o644)
+	os.WriteFile(worse+"/x.json", []byte(`{"id":"x","lang":"ko","check":"type","text":"한\u001b[31m글","why":"w","bug":"https://e"}`), 0o644)
 	for _, c := range []struct {
 		args string
 		code int
@@ -511,10 +585,32 @@ func TestArguments(t *testing.T) {
 		{"--nope", 2, "--help"},
 		{"-- no-such-program-here", 2, "not found"},
 		{"--list --cases " + bad, 2, `unknown check "nope"`},
+		{"--list --cases " + worse, 2, "control characters"},
 	} {
 		var out bytes.Buffer
 		if code := run(strings.Fields(c.args), &out, &out); code != c.code || !strings.Contains(out.String(), c.want) {
 			t.Errorf("%s: exit %d\n%s", c.args, code, out.String())
+		}
+	}
+}
+
+// The Action passes each input as one option, and only the command to a shell.
+func TestAction(t *testing.T) {
+	parts := strings.Split(string(action), "run: |\n")
+	dir := t.TempDir()
+	os.WriteFile(dir+"/widecheck", []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755)
+	for _, x := range []struct {
+		env  []string
+		want string
+	}{
+		{nil, "--\nsh\n-c\ntop\n"},
+		{[]string{`BEFORE=\r $(echo PWNED)`, "READY=Your  message", "LANGS=-- sh -c 'echo PWNED'", "VERBOSE=true"},
+			"--before=\\r $(echo PWNED)\n--ready=Your  message\n--lang=-- sh -c 'echo PWNED'\n--verbose=true\n--\nsh\n-c\ntop\n"},
+	} {
+		c := exec.Command("bash", "-e", "-c", parts[len(parts)-1])
+		c.Env = append(x.env, "RUNNER_TEMP="+dir, "COMMAND=top", "PATH="+os.Getenv("PATH"))
+		if out, err := c.CombinedOutput(); err != nil || string(out) != x.want {
+			t.Errorf("%v\n%s\nwant\n%s", err, out, x.want)
 		}
 	}
 }

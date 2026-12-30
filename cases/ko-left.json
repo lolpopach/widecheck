@@ -2,7 +2,7 @@
   "id": "ko-left",
   "lang": "ko",
   "check": "left",
-  "text": "수정해줘",
-  "why": "Left must cross two columns.",
+  "text": "로그인",
+  "why": "Left must cross two columns. With three syllables, the bytes before the last one are as many as the columns of all.",
   "bug": "https://github.com/AlecAivazis/survey/issues/126"
 }
